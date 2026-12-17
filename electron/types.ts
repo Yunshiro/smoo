@@ -1,0 +1,200 @@
+export type TreeNode = {
+  name: string
+  path: string
+  type: 'file' | 'directory'
+  children?: TreeNode[]
+}
+
+export type Workspace = {
+  path: string
+  name: string
+}
+
+export type WorkspaceState = {
+  root: string
+  workspaces: Workspace[]
+  active: Workspace
+}
+
+export type AgentStatus = {
+  configured: boolean
+  baseUrl: string | null
+  model: string | null
+}
+
+export type AgentStreamEvent =
+  | { type: 'start'; id: string }
+  | { type: 'delta'; id: string; text: string }
+  | { type: 'done'; id: string; stopped?: boolean }
+  | { type: 'error'; id: string; message: string }
+
+export type SearchHit = {
+  path: string
+  title: string
+  line: number
+  snippet: string
+}
+
+export type CliStatus = {
+  installed: boolean
+  path: string | null
+  onPath: boolean
+}
+
+export type McpTransportType = 'stdio' | 'http'
+export type McpToolPermission = 'allow' | 'ask' | 'deny'
+
+export type McpServerConfig = {
+  id: string
+  name: string
+  transport: McpTransportType
+  enabled: boolean
+  command?: string
+  args?: string[]
+  env?: Record<string, string>
+  cwd?: string
+  url?: string
+  headers?: Record<string, string>
+}
+
+export type McpServerInput = Omit<McpServerConfig, 'id' | 'enabled'> & {
+  id?: string
+  enabled?: boolean
+}
+
+export type McpToolStatus = {
+  name: string
+  description: string
+  permission: McpToolPermission
+}
+
+export type McpServerStatus = {
+  id: string
+  name: string
+  transport: McpTransportType
+  enabled: boolean
+  state: 'connected' | 'connecting' | 'disconnected' | 'error'
+  error: string | null
+  tools: McpToolStatus[]
+}
+
+export type McpStatus = {
+  servers: McpServerStatus[]
+  configPath: string | null
+  error: string | null
+}
+
+export type BuiltInMcpStatus = {
+  enabled: boolean
+  running: boolean
+  url: string
+  port: number
+  token: string
+  error: string | null
+  configPath: string | null
+}
+
+export type GitChange = {
+  path: string
+  status: string
+}
+
+export type GitRemoteConfigInput = {
+  name?: string
+  url: string
+  branch?: string
+}
+
+export type GitStatus = {
+  available: boolean
+  isRepo: boolean
+  root: string
+  branch: string
+  changes: GitChange[]
+  autoCommit: boolean
+  lastCommit: string | null
+  error: string | null
+  remoteName: string
+  remoteUrl: string | null
+  remoteBranch: string
+  remoteRefExists: boolean
+  ahead: number
+  behind: number
+}
+
+export type WorkspaceCommand = {
+  id: string
+  name: string
+  description: string
+  kind: 'prompt' | 'template'
+  prompt?: string
+  template?: string
+  source: 'builtin' | 'workspace'
+}
+
+export type WritingStats = {
+  /** Local date key (`YYYY-MM-DD`) -> net new characters written that day. */
+  days: Record<string, number>
+}
+
+export type AgentToolActivity = {
+  id: string
+  name: string
+  server?: string
+  state: 'start' | 'done' | 'error'
+  detail?: string
+}
+
+export type EditorTextStyle = 'paragraph' | 'h1' | 'h2' | 'h3'
+
+export type EditorFormatAction =
+  | EditorTextStyle
+  | 'bold'
+  | 'italic'
+  | 'strike'
+  | 'code'
+  | 'bullet'
+  | 'ordered'
+  | 'quote'
+
+export type EditorFormatState = {
+  text: EditorTextStyle
+  bold: boolean
+  italic: boolean
+  strike: boolean
+  code: boolean
+  bullet: boolean
+  ordered: boolean
+  quote: boolean
+}
+
+export type UpdateAsset = {
+  name: string
+  url: string
+  size: number | null
+}
+
+export type UpdateRelease = {
+  tag: string
+  version: string
+  title: string
+  notes: string
+  publishedAt: string | null
+  pageUrl: string
+  asset: UpdateAsset | null
+}
+
+export type UpdateProgress = {
+  downloaded: number
+  total: number | null
+  percent: number | null
+}
+
+export type UpdateState = {
+  phase: 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'downloaded' | 'error'
+  currentVersion: string
+  release: UpdateRelease | null
+  progress: UpdateProgress | null
+  filePath: string | null
+  error: string | null
+}

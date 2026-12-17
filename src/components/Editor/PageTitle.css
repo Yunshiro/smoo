@@ -1,0 +1,150 @@
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 2px;
+}
+
+.page-title {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  font-family: var(--font-display);
+  font-size: clamp(1.9rem, 3.4vw, 2.65rem);
+  font-weight: 600;
+  line-height: 1.16;
+  color: var(--text-primary);
+  margin: 0;
+  padding: 0;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+
+@media (max-width: 1020px) {
+  .page-title {
+    font-size: clamp(1.65rem, 3.4vw, 2.3rem);
+  }
+}
+
+[data-theme='anthropic'] .page-title {
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+
+.page-title::placeholder {
+  color: var(--text-tertiary);
+  opacity: 0.7;
+}
+
+.page-title:focus {
+  outline: none;
+}
+
+.page-head .char-count {
+  flex-shrink: 0;
+  margin: 0 2px 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.page-loading {
+  color: var(--text-tertiary);
+}
+
+.page-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 6px;
+}
+
+.skeleton-line {
+  height: 14px;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--bg-subtle) 0%,
+    var(--bg-hover) 50%,
+    var(--bg-subtle) 100%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-sweep 1.25s ease-in-out infinite;
+}
+
+.skeleton-title {
+  height: 44px;
+  width: 58%;
+  border-radius: 10px;
+  margin-bottom: 10px;
+}
+
+.skeleton-toolbar {
+  height: 30px;
+  width: 42%;
+  margin-bottom: 16px;
+}
+
+.skeleton-body {
+  height: 15px;
+}
+
+@keyframes skeleton-sweep {
+  0% {
+    background-position: 100% 0;
+    opacity: 0.75;
+  }
+  50% {
+    background-position: 0% 0;
+    opacity: 1;
+  }
+  100% {
+    background-position: -100% 0;
+    opacity: 0.75;
+  }
+}
+
+.page-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 88px 24px;
+  text-align: center;
+}
+
+.page-error-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  margin-bottom: 4px;
+}
+
+.page-error h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--ink-primary);
+}
+
+.page-error p {
+  margin: 0 0 8px;
+  max-width: 44ch;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+  word-break: break-word;
+}

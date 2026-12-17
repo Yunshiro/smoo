@@ -1,0 +1,260 @@
+/* Smoo design tokens. Shared scale lives in :root; palette lives per theme. */
+:root {
+  --font-sans: 'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-body: var(--font-sans);
+  --font-ui: var(--font-body);
+  --font-content: var(--font-body);
+  --font-mono: 'Geist Mono', 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --sidebar-width: 272px;
+  --agent-width: 340px;
+  --titlebar-height: 48px;
+
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-fast: 0.16s;
+  --motion-base: 0.24s;
+  --motion-slow: 0.36s;
+}
+
+/* DESIGN-LIGHT.md — Vercel Geist Light, strictly monochrome.
+   Chromatic color is reserved for --accent-dot (<1% area, 6px status dot only). */
+:root,
+[data-theme='geist-light'] {
+  color-scheme: light;
+
+  --bg-canvas: #ffffff;
+  --bg-subtle: #fafafa;
+  --bg-hover: #f5f5f5;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --ink-primary: #171717;
+  --ink-body: #666666;
+  --ink-secondary: #666666;
+  --ink-muted: #8f8f8f;
+  --border-hairline: #eaeaea;
+  --border-strong: #d4d4d4;
+  --btn-bg: #171717;
+  --btn-bg-hover: #383838;
+  --btn-ink: #ffffff;
+  --accent: #171717;
+  --accent-soft: rgba(23, 23, 23, 0.05);
+  --accent-dot: #0070f3;
+  --selection: rgba(23, 23, 23, 0.14);
+  --focus-ring: rgba(23, 23, 23, 0.08);
+  --shadow-whisper: 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-rim: none;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.03), 0 1px 1px rgba(0, 0, 0, 0.02);
+  --shadow-md: 0 12px 32px -16px rgba(0, 0, 0, 0.16), 0 2px 8px -4px rgba(0, 0, 0, 0.05);
+  --shadow-lg: 0 28px 70px -22px rgba(0, 0, 0, 0.24), 0 10px 24px -12px rgba(0, 0, 0, 0.08);
+  --bg-code: #f5f5f5;
+  --ink-code: #1f1f1f;
+  --scrollbar-thumb: rgba(0, 0, 0, 0.16);
+  --scrim: rgba(23, 23, 23, 0.24);
+
+  --bg-app: var(--bg-canvas);
+  --bg-sidebar: #fafafa;
+  --bg-sidebar-hover: #f5f5f5;
+  --bg-sidebar-active: #f0f0f0;
+  --bg-page: var(--bg-canvas);
+  --bg-well: #fafafa;
+  --text-primary: var(--ink-primary);
+  --text-secondary: var(--ink-secondary);
+  --text-tertiary: var(--ink-muted);
+  --border-subtle: var(--border-hairline);
+  --shadow-page: var(--shadow-whisper);
+  --link: #171717;
+  --danger: #ba1a1a;
+  --danger-soft: rgba(186, 26, 26, 0.08);
+  --danger-ink: #ffffff;
+
+  --canvas-atmosphere: none;
+}
+
+/* DESIGN-DARK.md — Vercel Geist Dark, strictly monochrome.
+   Chromatic color is reserved for --accent-dot (<1% area, 6px status dot only). */
+[data-theme='geist-dark'] {
+  color-scheme: dark;
+
+  --bg-canvas: #0a0a0a;
+  --bg-subtle: #111111;
+  --bg-hover: #1a1a1a;
+  --bg-surface: #0f0f0f;
+  --bg-elevated: #171717;
+  --ink-primary: #ededed;
+  --ink-body: #888888;
+  --ink-secondary: #888888;
+  --ink-muted: #666666;
+  --border-hairline: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.24);
+  --btn-bg: #ededed;
+  --btn-bg-hover: #cccccc;
+  --btn-ink: #0a0a0a;
+  --accent: #ededed;
+  --accent-soft: rgba(237, 237, 237, 0.08);
+  --accent-dot: #3291ff;
+  --selection: rgba(237, 237, 237, 0.18);
+  --focus-ring: rgba(237, 237, 237, 0.12);
+  --shadow-whisper: none;
+  --shadow-rim: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 12px 30px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-lg: 0 30px 80px -20px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --bg-code: #111111;
+  --ink-code: #ededed;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrim: rgba(0, 0, 0, 0.56);
+
+  --bg-app: var(--bg-canvas);
+  --bg-sidebar: #111111;
+  --bg-sidebar-hover: #1a1a1a;
+  --bg-sidebar-active: #171717;
+  --bg-page: var(--bg-canvas);
+  --bg-well: #0a0a0a;
+  --text-primary: var(--ink-primary);
+  --text-secondary: var(--ink-secondary);
+  --text-tertiary: var(--ink-muted);
+  --border-subtle: var(--border-hairline);
+  --shadow-page: var(--shadow-rim);
+  --link: #ededed;
+  --danger: #e5484d;
+  --danger-soft: rgba(229, 72, 77, 0.14);
+  --danger-ink: #0a0a0a;
+
+  --canvas-atmosphere: none;
+}
+
+/* Dunhuang Mineral — weathered sandstone and matte mineral pigments */
+[data-theme='dunhuang'] {
+  color-scheme: light;
+
+  --bg-canvas: #f3e9d7;
+  --bg-subtle: #e9dcc4;
+  --bg-hover: #ddcaa9;
+  --bg-surface: #f3e9d7;
+  --bg-elevated: #f8f0e2;
+  --ink-primary: #2a1d14;
+  --ink-body: #33241a;
+  --ink-secondary: #644b37;
+  --ink-muted: #826a53;
+  --border-hairline: rgba(74, 48, 28, 0.22);
+  --border-strong: #a57c2c;
+  --btn-bg: #1d5a7a;
+  --btn-bg-hover: #16465f;
+  --btn-ink: #f9f2e4;
+  --accent: #1d5a7a;
+  --accent-soft: rgba(29, 90, 122, 0.11);
+  --accent-dot: #2d7a64;
+  --selection: rgba(29, 90, 122, 0.2);
+  --focus-ring: rgba(29, 90, 122, 0.28);
+  --shadow-whisper: 0 2px 8px rgba(66, 42, 20, 0.08);
+  --shadow-rim: none;
+  --shadow-sm: 0 2px 6px rgba(66, 42, 20, 0.09);
+  --shadow-md: 0 14px 32px -14px rgba(66, 42, 20, 0.32), 0 4px 10px -4px rgba(66, 42, 20, 0.14);
+  --shadow-lg: 0 28px 70px -20px rgba(50, 30, 12, 0.42), 0 10px 24px -12px rgba(50, 30, 12, 0.22);
+  --bg-code: #e6d5b7;
+  --ink-code: #2a1d14;
+  --scrollbar-thumb: rgba(74, 48, 28, 0.24);
+  --scrim: rgba(42, 29, 20, 0.34);
+
+  --bg-app: var(--bg-canvas);
+  --bg-sidebar: #e9dcc4;
+  --bg-sidebar-hover: #dfceaf;
+  --bg-sidebar-active: #d8c39e;
+  --bg-page: var(--bg-canvas);
+  --bg-well: #eadbc0;
+  --text-primary: var(--ink-primary);
+  --text-secondary: var(--ink-secondary);
+  --text-tertiary: var(--ink-muted);
+  --border-subtle: var(--border-hairline);
+  --shadow-page: var(--shadow-whisper);
+  --link: #1d5a7a;
+  --danger: #b8422b;
+  --danger-soft: rgba(184, 66, 43, 0.11);
+  --danger-ink: #f9f2e4;
+
+  --font-display: 'Noto Serif SC', 'Songti SC', 'STSong', serif;
+  --font-body: 'Noto Sans SC', 'Plus Jakarta Sans', 'PingFang SC', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-ui: var(--font-body);
+  --font-content: var(--font-body);
+
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --ease-spring: cubic-bezier(0.33, 1, 0.32, 1);
+  --motion-fast: 0.22s;
+  --motion-base: 0.32s;
+
+  --canvas-atmosphere:
+    radial-gradient(900px 420px at 18% -120px, rgba(196, 154, 58, 0.18), transparent 70%),
+    radial-gradient(900px 520px at 92% 0%, rgba(29, 90, 122, 0.09), transparent 72%),
+    radial-gradient(700px 360px at 50% 110%, rgba(184, 66, 43, 0.05), transparent 70%);
+}
+
+/* Warm Paper Clay — Anthropic-inspired ivory paper, slate ink and clay accent */
+[data-theme='anthropic'] {
+  color-scheme: light;
+
+  --bg-canvas: #faf9f5;
+  --bg-subtle: #f5f4ed;
+  --bg-hover: #f0eee6;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --ink-primary: #141413;
+  --ink-body: #30302e;
+  --ink-secondary: #5e5d59;
+  --ink-muted: #87867f;
+  --border-hairline: rgba(20, 20, 19, 0.12);
+  --border-strong: rgba(20, 20, 19, 0.24);
+  --btn-bg: #141413;
+  --btn-bg-hover: #30302e;
+  --btn-ink: #faf9f5;
+  --accent: #d97757;
+  --accent-soft: rgba(217, 119, 87, 0.12);
+  --accent-dot: #d97757;
+  --selection: rgba(217, 119, 87, 0.26);
+  --focus-ring: rgba(217, 119, 87, 0.22);
+  --shadow-whisper: 0 1px 2px rgba(20, 20, 19, 0.04);
+  --shadow-rim: none;
+  --shadow-sm: 0 1px 2px rgba(20, 20, 19, 0.05), 0 1px 1px rgba(20, 20, 19, 0.03);
+  --shadow-md: 0 14px 34px -18px rgba(20, 20, 19, 0.22), 0 3px 10px -5px rgba(20, 20, 19, 0.08);
+  --shadow-lg: 0 30px 72px -24px rgba(20, 20, 19, 0.3), 0 10px 24px -12px rgba(20, 20, 19, 0.12);
+  --bg-code: #f0eee6;
+  --ink-code: #141413;
+  --scrollbar-thumb: rgba(20, 20, 19, 0.18);
+  --scrim: rgba(20, 20, 19, 0.28);
+
+  --bg-app: var(--bg-canvas);
+  --bg-sidebar: #f5f4ed;
+  --bg-sidebar-hover: #f0eee6;
+  --bg-sidebar-active: #e8e6dc;
+  --bg-page: var(--bg-canvas);
+  --bg-well: #f5f4ed;
+  --text-primary: var(--ink-primary);
+  --text-secondary: var(--ink-secondary);
+  --text-tertiary: var(--ink-muted);
+  --border-subtle: var(--border-hairline);
+  --shadow-page: var(--shadow-whisper);
+  --link: #c6613f;
+  --danger: #b4453c;
+  --danger-soft: rgba(180, 69, 60, 0.1);
+  --danger-ink: #faf9f5;
+
+  --font-display: 'Source Serif 4', 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, 'Times New Roman', Times, serif;
+  --font-body: 'Onest', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-ui: var(--font-body);
+  --font-content: var(--font-body);
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+
+  --canvas-atmosphere: none;
+}

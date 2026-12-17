@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="./favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" href="./icon.png" />
+    <link rel="apple-touch-icon" href="./icon.png" />
+    <title>Smoo</title>
+    <script>
+      ;(function () {
+        var raw = localStorage.getItem('smoo-theme')
+        var id = 'geist-light'
+        var appearance = 'light'
+        if (raw === 'dark' || raw === 'geist-dark') {
+          id = 'geist-dark'
+          appearance = 'dark'
+        } else if (raw === 'dunhuang') {
+          id = 'dunhuang'
+          appearance = 'light'
+        } else if (raw === 'anthropic') {
+          id = 'anthropic'
+          appearance = 'light'
+        } else if (raw !== 'light' && raw !== 'geist-light') {
+          if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+            id = 'geist-dark'
+            appearance = 'dark'
+          }
+        }
+        document.documentElement.dataset.theme = id
+        document.documentElement.dataset.appearance = appearance
+      })()
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&family=Onest:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media = 'all'"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
