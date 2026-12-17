@@ -12,9 +12,6 @@
 
 ## 下载 Beta 版
 
-> [!WARNING]
-> **当前为 Beta 版本（v0.1.0-beta）。** 已经安装旧版本的用户请手动安装一次新版本，之后可在应用内「设置 → 更新」或顶栏更新按钮检查并安装后续更新。
-
 安装包发布在 [GitHub Releases](https://github.com/Yunshiro/smoo/releases)：
 
 - **macOS**：`.dmg`（Intel 与 Apple Silicon 各一份）
