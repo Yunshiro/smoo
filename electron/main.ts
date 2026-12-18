@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, protocol, shell, Menu, screen } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, dialog, protocol, shell, Menu, screen } from 'electron'
 import type { MenuItemConstructorOptions } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs/promises'
@@ -78,6 +78,12 @@ import {
   openUpdatePage,
 } from './appUpdate'
 import { createPageFromTemplate, listCommands } from './commands'
+import {
+  readWorkspaceImage,
+  rebaseImagePathsAfterMove,
+  scanImageAssets,
+  trashUnusedImages,
+} from './imageAssets'
 import {
   ensureWorkspaceConfigFile,
   isWorkspaceConfigFileName,
@@ -1410,6 +1416,14 @@ ipcMain.handle('file:move', async (_e, sourcePath: string, destinationDir: strin
   }
   await fs.rename(source, target)
   if (!isDirectory) markSelfWrite(target)
+  const workspaceRoot = activeRoot()
+  if (workspaceRoot) {
+    try {
+      await rebaseImagePathsAfterMove(workspaceRoot, source, target, markSelfWrite)
+    } catch {
+      // Moving the page should still succeed even if a path rewrite cannot be completed.
+    }
+  }
   await notifyTree()
   return target
 })
@@ -1433,6 +1447,29 @@ ipcMain.handle('image:save', async (_e, pagePath: string, bytes: Uint8Array, mim
 })
 
 ipcMain.handle('image:resolve', (_e, pagePath: string, src: string) => assetUrl(pagePath, src))
+
+ipcMain.handle('image:read', async (_e, pagePath: string, src: string) => {
+  const root = activeRoot()
+  if (!root) throw new Error('No workspace')
+  assertInside(pagePath)
+  return readWorkspaceImage(root, pagePath, src)
+})
+
+ipcMain.handle('images:scan', async () => {
+  const root = activeRoot()
+  if (!root) throw new Error('No workspace')
+  return scanImageAssets(root)
+})
+
+ipcMain.handle('images:trash-unused', async (_e, paths: string[]) => {
+  const root = activeRoot()
+  if (!root) throw new Error('No workspace')
+  return trashUnusedImages(root, Array.isArray(paths) ? paths : [])
+})
+
+ipcMain.handle('clipboard:write-text', (_e, text: string) => {
+  clipboard.writeText(typeof text === 'string' ? text : '')
+})
 
 ipcMain.handle('agent:status', async () => {
   const root = activeRoot()

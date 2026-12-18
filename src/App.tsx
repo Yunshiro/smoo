@@ -4,8 +4,11 @@ import {
   FilePlus,
   FolderOpen,
   FolderPlus,
+  Images,
+  ListTree,
   MessagesSquare,
   PanelLeft,
+  Replace,
   Save,
   Search,
   Settings,
@@ -19,6 +22,7 @@ import { PageEditor } from './components/Editor/PageEditor'
 import { SettingsPage } from './components/Settings/SettingsPage'
 import { AgentPanel } from './components/Agent/AgentPanel'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette/CommandPalette'
+import { ImageManagerDialog } from './components/ImageManager/ImageManagerDialog'
 import type { SettingsSection } from './components/Settings/sections'
 import { useToast } from './components/Toast/Toast'
 import { useTheme } from './hooks/useTheme'
@@ -150,6 +154,7 @@ export default function App() {
   const [agentPromptRequest, setAgentPromptRequest] = useState<{ key: number; text: string } | null>(
     null,
   )
+  const [imageManagerOpen, setImageManagerOpen] = useState(false)
 
   const treeRef = useRef(workspace.tree)
   treeRef.current = workspace.tree
@@ -704,6 +709,43 @@ export default function App() {
         },
       },
       {
+        id: 'find-in-page',
+        label: '在当前文章中查找与替换',
+        hint: modShortcutLabel(['Mod', 'F']),
+        keywords: 'find replace search regex 查找 替换 搜索 正则 当前页面',
+        icon: <Replace size={15} strokeWidth={1.8} />,
+        run: () => {
+          setScreen('editor')
+          flushPage()
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => window.dispatchEvent(new Event('smoo:open-find')))
+          })
+        },
+      },
+      {
+        id: 'toggle-outline',
+        label: '切换文档大纲',
+        keywords: 'outline toc headings 大纲 目录 标题 跳转',
+        icon: <ListTree size={15} strokeWidth={1.8} />,
+        run: () => {
+          setScreen('editor')
+          flushPage()
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => window.dispatchEvent(new Event('smoo:toggle-outline')))
+          })
+        },
+      },
+      {
+        id: 'manage-images',
+        label: '管理图片资源…',
+        keywords: 'image assets cleanup unused 图片 资源 清理 未引用 回收站',
+        icon: <Images size={15} strokeWidth={1.8} />,
+        run: () => {
+          flushPage()
+          setImageManagerOpen(true)
+        },
+      },
+      {
         id: 'toggle-source',
         label: '切换 Markdown 源码模式',
         hint: modShortcutLabel(['Mod', '/']),
@@ -907,6 +949,7 @@ export default function App() {
         commands={commands}
         onSelect={handleSelect}
       />
+      {imageManagerOpen && <ImageManagerDialog onClose={() => setImageManagerOpen(false)} />}
     </div>
   )
 }

@@ -1,12 +1,31 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { AlertTriangle, RotateCw } from 'lucide-react'
 import { composePage, countChars, splitPage, titleFromFileName } from '../../lib/pageTitle'
 import { fileBasename, samePath } from '../../lib/tree'
 import { cursorPositionAt, type CursorPosition } from '../../lib/cursorPosition'
+import { extractMarkdownOutline } from '../../lib/markdownOutline'
+import {
+  applyTextReplacements,
+  computeReplacements,
+  findMatches,
+  nextIndex,
+  type SearchOptions,
+} from '../../lib/textSearch'
 import { useToast } from '../Toast/Toast'
 import { FormatBar, type SaveState } from './FormatBar'
+import { FindBar } from './FindBar'
+import { OutlinePanel, type OutlineEntry } from './OutlinePanel'
 import { emptyFormat, type FormatAction, type FormatState } from './format'
 import { LiveEditor } from './LiveEditor'
+import type { FindReport, LiveEditorApi, OutlineHeading } from './editorTypes'
 import './PageTitle.css'
 
 type Props = {
@@ -22,6 +41,42 @@ type TitleHistoryEntry = {
   value: string
   start: number
   end: number
+}
+
+type FindUiState = {
+  open: boolean
+  showReplace: boolean
+  query: string
+  replaceText: string
+  options: SearchOptions
+  current: number
+  count: number
+  error: string | null
+}
+
+const DEFAULT_FIND_STATE: FindUiState = {
+  open: false,
+  showReplace: false,
+  query: '',
+  replaceText: '',
+  options: { caseSensitive: false, wholeWord: false, regex: false },
+  current: 0,
+  count: 0,
+  error: null,
+}
+
+const OUTLINE_PIN_KEY = 'smoo.outline.pinned'
+
+function lineOffsetAt(text: string, line: number) {
+  if (line <= 1) return 0
+  let currentLine = 1
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] === '\n') {
+      currentLine += 1
+      if (currentLine === line) return index + 1
+    }
+  }
+  return text.length
 }
 
 function commonPrefixLength(a: string, b: string) {
@@ -50,14 +105,41 @@ export function PageEditor({
   const [sourceMode, setSourceMode] = useState(false)
   const [pageKey, setPageKey] = useState(0)
   const [reloadTick, setReloadTick] = useState(0)
+  const [findState, setFindState] = useState<FindUiState>(DEFAULT_FIND_STATE)
+  const [outlineHeadings, setOutlineHeadings] = useState<OutlineHeading[]>([])
+  const [outlineOpen, setOutlineOpen] = useState(false)
+  const [outlinePinned, setOutlinePinned] = useState(
+    () => localStorage.getItem(OUTLINE_PIN_KEY) === '1',
+  )
+  const [outlineActiveId, setOutlineActiveId] = useState<string | null>('title')
 
   const titleRef = useRef(title)
   const bodyRef = useRef(body)
   const sourceAreaRef = useRef<HTMLTextAreaElement>(null)
+  const sourceMirrorRef = useRef<HTMLDivElement>(null)
   const focusModeTargetRef = useRef<'source' | 'editor' | null>(null)
   const frontmatterRef = useRef('')
   titleRef.current = title
   bodyRef.current = body
+
+  const liveApiRef = useRef<LiveEditorApi | null>(null)
+  const findRef = useRef(findState)
+  findRef.current = findState
+  const sourceModeRef = useRef(sourceMode)
+  sourceModeRef.current = sourceMode
+  const sourceAnchorRef = useRef({ start: 0, end: 0 })
+  const outlineItemsRef = useRef<OutlineEntry[]>([])
+
+  const updateFind = useCallback(
+    (updater: Partial<FindUiState> | ((previous: FindUiState) => FindUiState)) => {
+      const previous = findRef.current
+      const next =
+        typeof updater === 'function' ? updater(previous) : { ...previous, ...updater }
+      findRef.current = next
+      setFindState(next)
+    },
+    [],
+  )
 
   const currentPathRef = useRef('')
   const loadedRef = useRef(false)
@@ -136,6 +218,505 @@ export function PageEditor({
     },
     [scheduleSave],
   )
+
+  const applyFind = useCallback(
+    (next: FindUiState, mode: 'auto' | 'keep' | number = 'keep') => {
+      if (!next.open || !next.query) {
+        if (!sourceModeRef.current) liveApiRef.current?.clearFind(false)
+        updateFind({ ...next, current: 0, count: 0, error: null })
+        return
+      }
+      if (sourceModeRef.current) {
+        const result = findMatches(bodyRef.current, next.query, next.options)
+        const count = result.matches.length
+        let current = 0
+        if (count > 0) {
+          if (mode === 'auto') {
+            const anchor = sourceAnchorRef.current.start
+            const found = result.matches.findIndex((match) => match.start >= anchor)
+            current = found >= 0 ? found : 0
+          } else if (mode === 'keep') {
+            current = Math.min(Math.max(next.current, 0), count - 1)
+          } else {
+            current = ((mode % count) + count) % count
+          }
+        }
+        updateFind({ ...next, current, count, error: result.error })
+        return
+      }
+      const api = liveApiRef.current
+      if (!api) {
+        updateFind({ ...next, current: 0, count: 0, error: null })
+        return
+      }
+      const indexArg = mode === 'auto' ? null : mode === 'keep' ? next.current : mode
+      const report = api.find(next.query, next.options, indexArg)
+      updateFind({ ...next, current: report.current, count: report.count, error: report.error })
+    },
+    [updateFind],
+  )
+
+  const openFind = useCallback(() => {
+    if (!loadedRef.current) return
+    const current = findRef.current
+    if (current.open) {
+      const input = document.querySelector<HTMLInputElement>('.find-bar .find-input')
+      input?.focus()
+      input?.select()
+      return
+    }
+    if (sourceModeRef.current) {
+      const el = sourceAreaRef.current
+      sourceAnchorRef.current = {
+        start: el?.selectionStart ?? 0,
+        end: el?.selectionEnd ?? 0,
+      }
+    }
+    applyFind({ ...current, open: true, showReplace: false }, 'auto')
+  }, [applyFind])
+
+  const closeFind = useCallback(() => {
+    const current = findRef.current
+    if (!current.open) return
+    updateFind({ ...current, open: false, current: 0, count: 0, error: null })
+    if (sourceModeRef.current) {
+      const el = sourceAreaRef.current
+      if (el) {
+        el.focus()
+        el.setSelectionRange(sourceAnchorRef.current.start, sourceAnchorRef.current.end)
+      }
+    } else {
+      liveApiRef.current?.clearFind(true)
+    }
+  }, [updateFind])
+
+  const stepFind = useCallback(
+    (direction: 1 | -1) => {
+      const current = findRef.current
+      if (!current.open || current.count === 0) return
+      applyFind(current, nextIndex(current.current, current.count, direction))
+    },
+    [applyFind],
+  )
+
+  const handleQueryChange = useCallback(
+    (value: string) => {
+      applyFind({ ...findRef.current, query: value }, 'auto')
+    },
+    [applyFind],
+  )
+
+  const handleOptionsChange = useCallback(
+    (options: SearchOptions) => {
+      applyFind({ ...findRef.current, options }, 'keep')
+    },
+    [applyFind],
+  )
+
+  const handleReplaceTextChange = useCallback(
+    (value: string) => {
+      updateFind({ ...findRef.current, replaceText: value })
+    },
+    [updateFind],
+  )
+
+  const toggleFindReplace = useCallback(() => {
+    const next = { ...findRef.current, showReplace: !findRef.current.showReplace }
+    updateFind(next)
+    if (next.showReplace) {
+      requestAnimationFrame(() => {
+        const inputs = document.querySelectorAll<HTMLInputElement>('.find-bar .find-input')
+        inputs[1]?.focus()
+      })
+    }
+  }, [updateFind])
+
+  const scrollSourceMirrorToCurrent = useCallback(() => {
+    requestAnimationFrame(() => {
+      const canvas = sourceAreaRef.current?.closest('.page-canvas')
+      const mark = sourceMirrorRef.current?.querySelector<HTMLElement>('mark.is-current')
+      if (!canvas || !mark) return
+      const canvasRect = canvas.getBoundingClientRect()
+      const markRect = mark.getBoundingClientRect()
+      const targetTop = canvas.scrollTop + (markRect.top - canvasRect.top) - canvas.clientHeight * 0.38
+      canvas.scrollTo({ top: Math.max(0, targetTop), behavior: 'auto' })
+    })
+  }, [])
+
+  const performReplace = useCallback(
+    (all: boolean) => {
+      const current = findRef.current
+      if (!current.open || !current.query || current.error) return
+      if (sourceModeRef.current) {
+        const textNow = bodyRef.current
+        const textarea = sourceAreaRef.current
+        const matches = findMatches(textNow, current.query, current.options)
+        if (matches.error || matches.matches.length === 0) return
+        const selected = all ? 'all' : Math.min(current.current, matches.matches.length - 1)
+        const computed = computeReplacements(
+          textNow,
+          current.query,
+          current.options,
+          current.replaceText,
+          selected,
+        )
+        if (computed.error || computed.replacements.length === 0) return
+        const replacements = computed.replacements
+        const newValue = applyTextReplacements(textNow, replacements)
+        if (newValue === textNow) {
+          if (all) notifyRef.current('没有可替换的差异', 'info')
+          return
+        }
+        const replaced = replacements.length
+        let editStart = 0
+        let editEnd = textNow.length
+        if (!all) {
+          editStart = replacements[0].start
+          editEnd = replacements[0].end
+        }
+        if (textarea) {
+          textarea.focus()
+          textarea.setSelectionRange(editStart, editEnd)
+          let executed = false
+          try {
+            executed = document.execCommand(
+              'insertText',
+              false,
+              all ? newValue : replacements[0].value,
+            )
+          } catch {
+            executed = false
+          }
+          if (!executed) {
+            const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+            setter?.call(textarea, newValue)
+            textarea.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+        }
+        if (bodyRef.current !== newValue) handleBodyChange(newValue)
+        const updated = findMatches(newValue, current.query, current.options)
+        const count = updated.matches.length
+        let nextCurrent = 0
+        if (!all && count > 0) {
+          const nextStart = replacements[0].start + replacements[0].value.length
+          const found = updated.matches.findIndex((match) => match.start >= nextStart)
+          nextCurrent = found >= 0 ? found : 0
+          if (replacements[0].value.length === 0 && replacements[0].end > replacements[0].start) {
+            const atSame = updated.matches.findIndex(
+              (match) => match.start >= replacements[0].start,
+            )
+            nextCurrent = atSame >= 0 ? atSame : 0
+          }
+        }
+        updateFind({
+          ...current,
+          current: nextCurrent,
+          count,
+          error: updated.error,
+        })
+        scrollSourceMirrorToCurrent()
+        if (all) notifyRef.current(`已替换 ${replaced} 处`, 'success')
+        requestAnimationFrame(() => {
+          const inputs = document.querySelectorAll<HTMLInputElement>('.find-bar .find-input')
+          const target = all ? inputs[0] : inputs[1] ?? inputs[0]
+          target?.focus()
+        })
+        return
+      }
+      const api = liveApiRef.current
+      if (!api) return
+      const report = api.replace(
+        current.query,
+        current.options,
+        current.replaceText,
+        current.current,
+        all,
+      )
+      updateFind({
+        ...current,
+        current: report.current,
+        count: report.count,
+        error: report.error,
+      })
+      if (all && report.replaced > 0) {
+        notifyRef.current(`已替换 ${report.replaced} 处`, 'success')
+      }
+    },
+    [handleBodyChange, scrollSourceMirrorToCurrent, updateFind],
+  )
+
+  const handleReplace = useCallback(() => performReplace(false), [performReplace])
+  const handleReplaceAll = useCallback(() => performReplace(true), [performReplace])
+
+  const handleLiveFindReport = useCallback(
+    (report: FindReport) => {
+      const current = findRef.current
+      if (!current.open || sourceModeRef.current) return
+      if (
+        current.count === report.count &&
+        current.current === report.current &&
+        current.error === report.error
+      ) {
+        return
+      }
+      updateFind({
+        ...current,
+        count: report.count,
+        current: report.current,
+        error: report.error,
+      })
+    },
+    [updateFind],
+  )
+
+  const handleApiReady = useCallback(
+    (api: LiveEditorApi | null) => {
+      liveApiRef.current = api
+      if (!api) return
+      const current = findRef.current
+      if (current.open && current.query) {
+        const report = api.find(current.query, current.options, current.current)
+        updateFind({
+          ...current,
+          current: report.current,
+          count: report.count,
+          error: report.error,
+        })
+      }
+    },
+    [updateFind],
+  )
+
+  // Keep source-mode match counts in sync with text edits and external rewrites.
+  useEffect(() => {
+    if (!sourceMode) return
+    const current = findRef.current
+    if (!current.open) return
+    if (!current.query) {
+      if (current.count !== 0 || current.error !== null) {
+        updateFind({ ...current, current: 0, count: 0, error: null })
+      }
+      return
+    }
+    const result = findMatches(body, current.query, current.options)
+    const count = result.matches.length
+    const nextCurrent = count === 0 ? 0 : Math.min(current.current, count - 1)
+    if (
+      nextCurrent !== current.current ||
+      count !== current.count ||
+      result.error !== current.error
+    ) {
+      updateFind({ ...current, current: nextCurrent, count, error: result.error })
+    }
+  }, [body, sourceMode, updateFind])
+
+  useEffect(() => {
+    if (!sourceMode || !findState.open) return
+    scrollSourceMirrorToCurrent()
+    // Only scroll when the selected match or query changes, not while typing in the source area.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    sourceMode,
+    findState.open,
+    findState.current,
+    findState.query,
+    findState.options.caseSensitive,
+    findState.options.wholeWord,
+    findState.options.regex,
+    findState.error,
+  ])
+
+  const outlineItems = useMemo<OutlineEntry[]>(() => {
+    const titleItem: OutlineEntry = {
+      id: 'title',
+      level: 1,
+      text: title.trim() || '无标题',
+      kind: 'title',
+    }
+    const bodyItems: OutlineEntry[] = sourceMode
+      ? extractMarkdownOutline(body).map((heading, index) => ({
+          id: `h-${index}`,
+          level: heading.level,
+          text: heading.text,
+          kind: 'heading' as const,
+          line: heading.line,
+        }))
+      : outlineHeadings.map((heading, index) => ({
+          id: `h-${index}`,
+          level: heading.level,
+          text: heading.text,
+          kind: 'heading' as const,
+          pos: heading.pos,
+        }))
+    return [titleItem, ...bodyItems]
+  }, [title, body, sourceMode, outlineHeadings])
+  outlineItemsRef.current = outlineItems
+
+  const sourceMirror = useMemo<ReactNode[] | null>(() => {
+    if (!sourceMode || !findState.open || !findState.query || findState.error) return null
+    const result = findMatches(body, findState.query, findState.options)
+    if (result.error) return null
+    const nodes: ReactNode[] = []
+    let last = 0
+    result.matches.forEach((match, index) => {
+      if (match.end <= match.start) return
+      if (match.start > last) nodes.push(body.slice(last, match.start))
+      nodes.push(
+        <mark key={`find-${index}`} className={index === findState.current ? 'is-current' : undefined}>
+          {body.slice(match.start, match.end)}
+        </mark>,
+      )
+      last = match.end
+    })
+    nodes.push(body.slice(last))
+    return nodes
+  }, [
+    sourceMode,
+    findState.open,
+    findState.query,
+    findState.error,
+    findState.current,
+    findState.options,
+    body,
+  ])
+
+  const updateOutlineActiveFromScroll = useCallback(() => {
+    const items = outlineItemsRef.current
+    if (items.length === 0) return
+    const canvas = document.querySelector<HTMLElement>('.page-canvas')
+    if (!canvas) return
+    const threshold = canvas.getBoundingClientRect().top + 130
+    let active = items[0]?.id ?? null
+    if (sourceModeRef.current) {
+      const area = sourceAreaRef.current
+      if (area) {
+        const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 24
+        const rect = area.getBoundingClientRect()
+        for (const item of items) {
+          if (item.kind !== 'heading' || !item.line) continue
+          const top = rect.top + (item.line - 1) * lineHeight
+          if (top <= threshold) active = item.id
+          else break
+        }
+      }
+    } else {
+      const editor = document.querySelector<HTMLElement>('.page-inner .live-editor .ProseMirror')
+      if (editor) {
+        const headings = Array.from(
+          editor.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'),
+        ).filter((element) => !element.closest('.mermaid-node, .math-node'))
+        let headingIndex = 0
+        for (const item of items) {
+          if (item.kind !== 'heading') continue
+          const headingElement = headings[headingIndex]
+          headingIndex += 1
+          if (headingElement && headingElement.getBoundingClientRect().top <= threshold) {
+            active = item.id
+          } else {
+            break
+          }
+        }
+      }
+    }
+    setOutlineActiveId((previous) => (previous === active ? previous : active))
+  }, [])
+
+  useEffect(() => {
+    if (!outlineOpen || loading) return
+    const canvas = document.querySelector<HTMLElement>('.page-canvas')
+    const onScroll = () => updateOutlineActiveFromScroll()
+    updateOutlineActiveFromScroll()
+    canvas?.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      canvas?.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [outlineOpen, outlineItems, sourceMode, loading, updateOutlineActiveFromScroll])
+
+  const handleOutlineSelect = useCallback(
+    (item: OutlineEntry) => {
+      setOutlineActiveId(item.id)
+      if (item.kind === 'title') {
+        const el = titleAreaRef.current
+        if (el) {
+          el.focus()
+          const end = el.value.length
+          el.setSelectionRange(end, end)
+        }
+      } else if (sourceModeRef.current) {
+        const area = sourceAreaRef.current
+        const canvas = area?.closest<HTMLElement>('.page-canvas')
+        if (area && canvas && item.line) {
+          const offset = lineOffsetAt(bodyRef.current, item.line)
+          area.focus()
+          area.setSelectionRange(offset, offset)
+          const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 24
+          const areaRect = area.getBoundingClientRect()
+          const canvasRect = canvas.getBoundingClientRect()
+          const lineTop = areaRect.top + (item.line - 1) * lineHeight
+          canvas.scrollTo({
+            top: Math.max(0, canvas.scrollTop + lineTop - canvasRect.top - 120),
+            behavior: 'auto',
+          })
+        }
+      } else if (item.pos !== undefined) {
+        liveApiRef.current?.scrollToPosition(item.pos, true)
+      }
+      if (!outlinePinned) setOutlineOpen(false)
+    },
+    [outlinePinned],
+  )
+
+  const toggleOutline = useCallback(() => setOutlineOpen((open) => !open), [])
+  const closeOutline = useCallback(() => setOutlineOpen(false), [])
+  const toggleOutlinePin = useCallback(() => {
+    setOutlinePinned((pinned) => {
+      const next = !pinned
+      localStorage.setItem(OUTLINE_PIN_KEY, next ? '1' : '0')
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    const onToggle = () => setOutlineOpen((open) => !open)
+    window.addEventListener('smoo:toggle-outline', onToggle)
+    return () => window.removeEventListener('smoo:toggle-outline', onToggle)
+  }, [])
+
+  useEffect(() => {
+    const onOpenFind = () => openFind()
+    window.addEventListener('smoo:open-find', onOpenFind)
+    return () => window.removeEventListener('smoo:open-find', onOpenFind)
+  }, [openFind])
+
+  // Page-level find shortcuts and F3 / Mod+G stepping while the find bar is open.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented) return
+      const mod = event.metaKey || event.ctrlKey
+      const key = event.key.toLowerCase()
+      if (mod && !event.altKey && !event.shiftKey && key === 'f') {
+        if (document.querySelector('.palette-layer, .image-modal-layer, .image-lightbox-layer')) return
+        const target = event.target as HTMLElement | null
+        if (target?.closest('.agent-panel, .sidebar')) return
+        if (!loadedRef.current) return
+        event.preventDefault()
+        event.stopPropagation()
+        openFind()
+        return
+      }
+      if (!findRef.current.open) return
+      if (event.key === 'F3' || (mod && !event.altKey && !event.shiftKey && key === 'g')) {
+        if (document.querySelector('.palette-layer, .image-modal-layer, .image-lightbox-layer')) return
+        event.preventDefault()
+        event.stopPropagation()
+        stepFind(event.shiftKey ? -1 : 1)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [openFind, stepFind])
 
   function resetTitleHistory(value: string) {
     titleHistoryRef.current = [{ value, start: value.length, end: value.length }]
@@ -320,6 +901,9 @@ export function PageEditor({
     setFormat(emptyFormat)
     setCursor({ line: 1, column: 1 })
     setPageKey((key) => key + 1)
+    updateFind(DEFAULT_FIND_STATE)
+    setOutlineHeadings([])
+    setOutlineActiveId('title')
     titleComposingRef.current = false
     bodyComposingRef.current = false
     lastEditSurfaceRef.current = 'body'
@@ -432,8 +1016,30 @@ export function PageEditor({
       const detail = (event as CustomEvent<{ from: string; to: string }>).detail
       if (!detail) return
       if (!samePath(detail.from, currentPathRef.current)) return
-      // Moving a page or its parent folder only changes its location, not its title.
+      // Moving a page keeps its title, but the main process rebases relative image
+      // paths in the file. Reload the moved page so the editor sees the new paths.
       currentPathRef.current = detail.to
+      const ticket = ++loadIdRef.current
+      clearTimer()
+      dirtyRef.current = false
+      void window.smoo
+        .readFile(detail.to)
+        .then((text) => {
+          if (ticket !== loadIdRef.current) return
+          const page = splitPage(text)
+          const nextTitle = page.title || titleFromFileName(fileBasename(detail.to))
+          titleRef.current = nextTitle
+          bodyRef.current = page.body
+          frontmatterRef.current = page.frontmatter
+          setTitle(nextTitle)
+          setBody(page.body)
+          onTitleChangeRef.current?.(nextTitle)
+          resetTitleHistory(nextTitle)
+          lastEditSurfaceRef.current = 'body'
+        })
+        .catch(() => {
+          // Keep the current content if the moved page cannot be read yet.
+        })
     }
     window.addEventListener('smoo:path-renamed', onPathRenamed)
     window.addEventListener('smoo:path-moved', onPathMoved)
@@ -443,7 +1049,7 @@ export function PageEditor({
       window.removeEventListener('smoo:path-renamed', onPathRenamed)
       window.removeEventListener('smoo:path-moved', onPathMoved)
     }
-  }, [clearTimer])
+  }, [clearTimer, updateFind])
 
   // Window lifecycle: save on close, implement Cmd/Ctrl+S and flush requests.
   useEffect(() => {
@@ -789,33 +1395,79 @@ export function PageEditor({
         saveState={saveState}
         cursor={cursor}
         sourceMode={sourceMode}
+        outlineOpen={outlineOpen}
         agentEnabled={agentEnabled}
         agentOpen={agentOpen}
+        onToggleOutline={toggleOutline}
         onToggleSourceMode={toggleSourceMode}
         onToggleAgent={onToggleAgent}
         onApply={(action) => applyFormat.current(action)}
       />
+      {findState.open && (
+        <FindBar
+          showReplace={findState.showReplace}
+          query={findState.query}
+          replaceText={findState.replaceText}
+          options={findState.options}
+          current={findState.current}
+          count={findState.count}
+          error={findState.error}
+          sourceMode={sourceMode}
+          onQueryChange={handleQueryChange}
+          onReplaceTextChange={handleReplaceTextChange}
+          onOptionsChange={handleOptionsChange}
+          onToggleReplace={toggleFindReplace}
+          onNext={() => stepFind(1)}
+          onPrev={() => stepFind(-1)}
+          onReplace={handleReplace}
+          onReplaceAll={handleReplaceAll}
+          onClose={closeFind}
+        />
+      )}
+      <div
+        className="outline-dock"
+        style={{ top: findState.open ? (findState.showReplace ? 152 : 108) : 52 }}
+      >
+        {outlineOpen && (
+          <OutlinePanel
+            items={outlineItems}
+            activeId={outlineActiveId}
+            pinned={outlinePinned}
+            onTogglePin={toggleOutlinePin}
+            onSelect={handleOutlineSelect}
+            onClose={closeOutline}
+          />
+        )}
+      </div>
       {sourceMode ? (
         <div className="markdown-source">
-          <textarea
-            ref={sourceAreaRef}
-            className="markdown-source-input"
-            value={body}
-            onChange={(event) => {
-              handleBodyChange(event.target.value)
-              updateSourceCursor(event.currentTarget)
-            }}
-            onSelect={(event) => updateSourceCursor(event.currentTarget)}
-            onClick={(event) => updateSourceCursor(event.currentTarget)}
-            onKeyUp={(event) => updateSourceCursor(event.currentTarget)}
-            onFocus={(event) => updateSourceCursor(event.currentTarget)}
-            onCompositionStart={handleBodyCompositionStart}
-            onCompositionEnd={handleBodyCompositionEnd}
-            aria-label="Markdown 源码"
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-          />
+          <div className="markdown-source-editor">
+            {sourceMirror && (
+              <div ref={sourceMirrorRef} className="markdown-source-mirror" aria-hidden="true">
+                {sourceMirror}
+                {'\u200b'}
+              </div>
+            )}
+            <textarea
+              ref={sourceAreaRef}
+              className="markdown-source-input"
+              value={body}
+              onChange={(event) => {
+                handleBodyChange(event.target.value)
+                updateSourceCursor(event.currentTarget)
+              }}
+              onSelect={(event) => updateSourceCursor(event.currentTarget)}
+              onClick={(event) => updateSourceCursor(event.currentTarget)}
+              onKeyUp={(event) => updateSourceCursor(event.currentTarget)}
+              onFocus={(event) => updateSourceCursor(event.currentTarget)}
+              onCompositionStart={handleBodyCompositionStart}
+              onCompositionEnd={handleBodyCompositionEnd}
+              aria-label="Markdown 源码"
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+            />
+          </div>
         </div>
       ) : (
         <LiveEditor
@@ -827,6 +1479,9 @@ export function PageEditor({
           onCompositionEnd={handleBodyCompositionEnd}
           onFormat={setFormat}
           onCursor={updateCursor}
+          onApiReady={handleApiReady}
+          onOutline={setOutlineHeadings}
+          onFindReport={handleLiveFindReport}
           onApplyReady={(apply) => {
             applyFormat.current = apply
           }}

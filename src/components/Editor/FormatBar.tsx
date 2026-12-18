@@ -9,6 +9,7 @@ import {
   Italic,
   List,
   ListOrdered,
+  ListTree,
   LoaderCircle,
   MessagesSquare,
   Strikethrough,
@@ -26,8 +27,10 @@ type Props = {
   saveState: SaveState
   cursor: CursorPosition
   sourceMode: boolean
+  outlineOpen: boolean
   agentEnabled: boolean
   agentOpen: boolean
+  onToggleOutline: () => void
   onToggleSourceMode: () => void
   onToggleAgent: () => void
   onApply: (action: FormatAction) => void
@@ -38,8 +41,10 @@ export function FormatBar({
   saveState,
   cursor,
   sourceMode,
+  outlineOpen,
   agentEnabled,
   agentOpen,
+  onToggleOutline,
   onToggleSourceMode,
   onToggleAgent,
   onApply,
@@ -186,6 +191,18 @@ export function FormatBar({
         </>
       )}
       <div className="format-end">
+        <button
+          type="button"
+          className={outlineOpen ? 'format-source is-on' : 'format-source'}
+          title="打开文档大纲"
+          aria-label={outlineOpen ? '收起文档大纲' : '打开文档大纲'}
+          aria-pressed={outlineOpen}
+          onMouseDown={holdSelection}
+          onClick={onToggleOutline}
+        >
+          <ListTree size={14} strokeWidth={1.8} />
+          <span>大纲</span>
+        </button>
         <button
           type="button"
           className={sourceMode ? 'format-source is-on' : 'format-source'}

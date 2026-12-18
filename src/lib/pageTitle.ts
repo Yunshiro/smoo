@@ -5,7 +5,7 @@ export type Frontmatter = {
 }
 
 function stripFrontmatter(content: string): Frontmatter {
-  const normalized = content.replace(/\r\n/g, '\n')
+  const normalized = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
   if (!normalized.startsWith('---\n')) return { raw: '', rest: normalized }
   const lines = normalized.split('\n')
   for (let index = 1; index < lines.length; index += 1) {

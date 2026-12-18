@@ -1,0 +1,554 @@
+.live-editor-root {
+  position: relative;
+}
+
+.live-editor h1,
+.live-editor h2,
+.live-editor h3,
+.live-editor h4,
+.live-editor h5,
+.live-editor h6 {
+  scroll-margin-top: 92px;
+}
+
+/* Code blocks: language chip, copy button, syntax tokens */
+.live-editor pre {
+  position: relative;
+  padding: 37px 16px 15px;
+}
+
+.live-editor pre .code-block-tools {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-ui);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.live-editor pre .code-language {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.live-editor pre .code-copy {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--bg-elevated) 72%, transparent);
+  color: var(--ink-secondary);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast),
+    border-color var(--motion-fast);
+}
+
+.live-editor pre .code-copy:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.live-editor .hljs-comment,
+.live-editor .hljs-quote {
+  color: var(--ink-muted);
+  font-style: italic;
+}
+
+.live-editor .hljs-keyword,
+.live-editor .hljs-selector-tag,
+.live-editor .hljs-doctag,
+.live-editor .hljs-meta .hljs-keyword {
+  color: var(--ink-primary);
+  font-weight: 650;
+}
+
+.live-editor .hljs-string,
+.live-editor .hljs-regexp,
+.live-editor .hljs-template-tag,
+.live-editor .hljs-template-variable {
+  color: var(--ink-secondary);
+}
+
+.live-editor .hljs-title,
+.live-editor .hljs-title.class_,
+.live-editor .hljs-title.function_,
+.live-editor .hljs-section {
+  color: var(--ink-primary);
+  font-weight: 550;
+}
+
+.live-editor .hljs-number,
+.live-editor .hljs-literal,
+.live-editor .hljs-symbol,
+.live-editor .hljs-bullet {
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+.live-editor .hljs-built_in,
+.live-editor .hljs-type,
+.live-editor .hljs-attr,
+.live-editor .hljs-attribute,
+.live-editor .hljs-property {
+  color: var(--ink-code);
+  opacity: 0.82;
+}
+
+.live-editor .hljs-tag,
+.live-editor .hljs-name,
+.live-editor .hljs-selector-id,
+.live-editor .hljs-selector-class {
+  color: var(--ink-primary);
+}
+
+.live-editor .hljs-meta,
+.live-editor .hljs-punctuation {
+  color: var(--ink-muted);
+}
+
+.live-editor .hljs-emphasis {
+  font-style: italic;
+}
+
+.live-editor .hljs-strong {
+  font-weight: 700;
+}
+
+.live-editor .hljs-addition {
+  color: var(--ink-primary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ink-primary) 30%, transparent);
+}
+
+.live-editor .hljs-deletion {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+}
+
+/* Task list checkboxes */
+.live-editor li[data-item-type='task'] {
+  position: relative;
+  list-style: none;
+  padding-left: 25px;
+}
+
+.live-editor li[data-item-type='task']::marker {
+  content: '';
+  color: transparent;
+}
+
+.live-editor li[data-item-type='task'] > input[type='checkbox'].milkdown-task-checkbox {
+  position: absolute;
+  left: 0;
+  top: 0.58em;
+  margin: 0;
+}
+
+.live-editor input[type='checkbox'].milkdown-task-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 15px;
+  height: 15px;
+  margin: 0 7px 0 0;
+  padding: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-canvas);
+  vertical-align: -2px;
+  cursor: pointer;
+  transform: none;
+  accent-color: unset;
+  transition:
+    background var(--motion-fast),
+    border-color var(--motion-fast);
+}
+
+.live-editor input[type='checkbox'].milkdown-task-checkbox:hover {
+  border-color: var(--accent);
+}
+
+.live-editor input[type='checkbox'].milkdown-task-checkbox:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.live-editor input[type='checkbox'].milkdown-task-checkbox:checked::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--btn-ink);
+  border-width: 0 1.7px 1.7px 0;
+  transform: rotate(45deg);
+}
+
+/* Tables */
+.live-editor .tableWrapper {
+  overflow-x: auto;
+  margin: 1.1em 0;
+  border-radius: var(--radius-md);
+}
+
+.live-editor .tableWrapper table {
+  margin: 0;
+}
+
+.live-editor table .selectedCell:after {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  pointer-events: none;
+}
+
+.live-editor table th,
+.live-editor table td {
+  min-width: 84px;
+}
+
+/* Footnotes (GFM) */
+.live-editor dl[data-type='footnote_definition'] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 10px;
+  margin: 0.7em 0;
+  padding: 7px 10px;
+  border-left: 2px solid var(--border-subtle);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  background: color-mix(in srgb, var(--bg-subtle) 55%, transparent);
+  font-size: 14px;
+  color: var(--ink-secondary);
+}
+
+.live-editor dl[data-type='footnote_definition'] dt {
+  padding-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.live-editor dl[data-type='footnote_definition'] dt::before {
+  content: '[';
+}
+
+.live-editor dl[data-type='footnote_definition'] dt::after {
+  content: ']';
+}
+
+.live-editor dl[data-type='footnote_definition'] dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.live-editor dl[data-type='footnote_definition'] dd > p {
+  margin: 0.25em 0;
+}
+
+.live-editor dl[data-type='footnote_definition'] {
+  transition: background var(--motion-base);
+}
+
+.live-editor dl[data-type='footnote_definition'].is-flash {
+  background: var(--accent-soft);
+}
+
+.live-editor dl[data-type='footnote_definition'] dt {
+  cursor: pointer;
+}
+
+.live-editor sup[data-type='footnote_reference'] {
+  cursor: pointer;
+  padding: 0 2px;
+  color: var(--link);
+  font-family: var(--font-mono);
+  font-size: 0.72em;
+  font-weight: 600;
+  line-height: 0;
+  vertical-align: super;
+}
+
+/* Math nodes */
+.live-editor .math-node {
+  border-radius: var(--radius-sm);
+  transition: background var(--motion-fast);
+}
+
+.live-editor .math-node.is-inline {
+  display: inline;
+  padding: 0 1px;
+  cursor: pointer;
+}
+
+.live-editor .math-node.is-block {
+  display: block;
+  margin: 1em 0;
+  padding: 12px 10px;
+  overflow-x: auto;
+  text-align: center;
+  cursor: pointer;
+  background: color-mix(in srgb, var(--bg-subtle) 42%, transparent);
+}
+
+.live-editor .math-node:hover,
+.live-editor .math-node.is-selected {
+  background: var(--accent-soft);
+}
+
+.live-editor .math-node.is-block.is-selected {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.live-editor .math-render {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--ink-primary);
+}
+
+.live-editor .math-node.is-block .math-render {
+  display: block;
+  font-size: 1.04em;
+}
+
+.live-editor .math-render .katex-display {
+  margin: 0;
+}
+
+.live-editor .math-render.is-error {
+  color: var(--danger);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+}
+
+.live-editor .math-inline-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: middle;
+  max-width: 100%;
+}
+
+.live-editor .math-node.is-block .math-editor-input,
+.live-editor .math-inline-editor .math-editor-input {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  outline: none;
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.live-editor .math-inline-editor .math-editor-input {
+  height: 26px;
+  width: 150px;
+  padding: 0 6px;
+}
+
+.live-editor .math-node.is-block .math-editor-input {
+  display: block;
+  width: 100%;
+  min-height: 78px;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.live-editor .math-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.live-editor .math-inline-editor .math-editor-actions {
+  margin-top: 0;
+}
+
+.live-editor .math-editor-actions button,
+.live-editor .mermaid-editor-actions button {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.live-editor .math-editor-actions button:hover,
+.live-editor .mermaid-editor-actions button:hover {
+  background: var(--bg-hover);
+}
+
+.live-editor .math-editor-actions button {
+  height: 22px;
+  padding: 0 7px;
+}
+
+/* Mermaid diagrams */
+.live-editor .mermaid-node {
+  margin: 1.1em 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-subtle) 55%, transparent);
+  overflow: hidden;
+  font-family: var(--font-ui);
+}
+
+.live-editor .mermaid-node.is-selected {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.live-editor .mermaid-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px 5px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
+.live-editor .mermaid-label {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.live-editor .mermaid-action {
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.live-editor .mermaid-action:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+  color: var(--ink-primary);
+}
+
+.live-editor .mermaid-body {
+  padding: 14px 12px;
+  overflow-x: auto;
+}
+
+.live-editor .mermaid-svg {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.live-editor .mermaid-svg svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.live-editor .mermaid-placeholder {
+  padding: 16px 12px;
+  color: var(--ink-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.live-editor .mermaid-error {
+  padding: 2px 4px;
+}
+
+.live-editor .mermaid-error-title {
+  margin-bottom: 6px;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.live-editor .mermaid-error pre {
+  margin: 0;
+  padding: 10px 12px !important;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-code);
+  color: var(--danger);
+  font-size: 12px;
+  white-space: pre-wrap;
+  box-shadow: none;
+}
+
+.live-editor .mermaid-node.is-editing .mermaid-body {
+  padding: 10px;
+  background: var(--bg-code);
+}
+
+.live-editor .mermaid-editor-textarea {
+  display: block;
+  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  outline: none;
+  resize: vertical;
+  background: var(--bg-canvas);
+  color: var(--ink-code);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  tab-size: 2;
+  white-space: pre;
+}
+
+.live-editor .mermaid-editor-textarea:focus {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.live-editor .mermaid-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.live-editor .mermaid-editor-actions span {
+  margin-right: auto;
+}
+
+.live-editor .mermaid-editor-actions button.is-primary {
+  border-color: var(--border-strong);
+  background: var(--accent);
+  color: var(--btn-ink);
+}
+
+.live-editor .mermaid-editor-actions button.is-primary:hover {
+  background: var(--btn-bg-hover);
+}

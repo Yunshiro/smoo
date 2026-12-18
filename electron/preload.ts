@@ -8,6 +8,9 @@ import type {
   EditorFormatAction,
   EditorFormatState,
   GitRemoteConfigInput,
+  ImageAssetScan,
+  ImageBytes,
+  ImageTrashResult,
   GitStatus,
   McpServerInput,
   McpStatus,
@@ -50,6 +53,10 @@ export type SmooApi = {
   setChromeTheme: (theme: { appearance: 'light' | 'dark'; background: string; symbol: string }) => Promise<void>
   saveImage: (pagePath: string, bytes: Uint8Array, mime: string) => Promise<string>
   resolveImage: (pagePath: string, src: string) => Promise<string>
+  readImage: (pagePath: string, src: string) => Promise<ImageBytes>
+  scanImages: () => Promise<ImageAssetScan>
+  trashUnusedImages: (paths: string[]) => Promise<ImageTrashResult>
+  copyText: (text: string) => Promise<void>
   showEditorContextMenu: (state: EditorFormatState) => Promise<void>
   onEditorFormatAction: (cb: (action: EditorFormatAction) => void) => () => void
   agentStatus: () => Promise<AgentStatus>
@@ -146,6 +153,10 @@ const api: SmooApi = {
   setChromeTheme: (theme) => ipcRenderer.invoke('chrome:set-theme', theme),
   saveImage: (pagePath, bytes, mime) => ipcRenderer.invoke('image:save', pagePath, bytes, mime),
   resolveImage: (pagePath, src) => ipcRenderer.invoke('image:resolve', pagePath, src),
+  readImage: (pagePath, src) => ipcRenderer.invoke('image:read', pagePath, src),
+  scanImages: () => ipcRenderer.invoke('images:scan'),
+  trashUnusedImages: (paths) => ipcRenderer.invoke('images:trash-unused', paths),
+  copyText: (text) => ipcRenderer.invoke('clipboard:write-text', text),
   showEditorContextMenu: (state) => ipcRenderer.invoke('editor:show-context-menu', state),
   onEditorFormatAction: (cb) => {
     const handler = (_event: unknown, action: EditorFormatAction) => cb(action)

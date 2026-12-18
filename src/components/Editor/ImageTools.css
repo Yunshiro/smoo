@@ -1,0 +1,499 @@
+.image-lightbox-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--bg-app) 94%, transparent);
+  backdrop-filter: blur(18px);
+  animation: fade-in 0.16s var(--ease-out) both;
+}
+
+.image-lightbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.image-lightbox-caption {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  color: var(--ink-primary);
+  font-size: 13px;
+}
+
+.image-lightbox-count {
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.image-lightbox-alt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-lightbox-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.lightbox-icon,
+.lightbox-nav {
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-primary);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition:
+    background var(--motion-fast),
+    border-color var(--motion-fast);
+}
+
+.lightbox-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.lightbox-icon:hover,
+.lightbox-nav:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+}
+
+.lightbox-icon.is-close {
+  margin-left: 6px;
+}
+
+.lightbox-zoom {
+  min-width: 46px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.image-lightbox-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: grab;
+  padding: 24px 72px;
+  touch-action: none;
+}
+
+.image-lightbox-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.image-lightbox-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  user-select: none;
+  transform-origin: center center;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.image-lightbox-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.lightbox-nav {
+  position: absolute;
+  top: 50%;
+  width: 42px;
+  height: 42px;
+  margin-top: -21px;
+  background: color-mix(in srgb, var(--bg-surface) 82%, transparent);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+  z-index: 2;
+}
+
+.lightbox-nav.is-prev {
+  left: 18px;
+}
+
+.lightbox-nav.is-next {
+  right: 18px;
+}
+
+.image-lightbox-footnote {
+  padding: 10px 24px 16px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Floating toolbar for a selected image */
+.image-node-toolbar {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  color: var(--ink-primary);
+}
+
+.image-node-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.image-node-toolbar button:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+}
+
+.image-node-toolbar .image-toolbar-alt-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.image-node-toolbar input {
+  height: 28px;
+  width: 190px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  outline: none;
+}
+
+.image-node-toolbar input:focus {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+/* Annotator */
+.image-modal-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 180;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: var(--scrim);
+  backdrop-filter: blur(6px);
+}
+
+.image-annotator {
+  display: flex;
+  flex-direction: column;
+  width: min(1440px, 96vw);
+  height: min(940px, 94vh);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  font-family: var(--font-ui);
+}
+
+.image-annotator-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.image-annotator-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.image-annotator-sub {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+.image-annotator-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.annot-tool,
+.annot-icon,
+.annot-fit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.annot-tool:hover,
+.annot-icon:hover:not(:disabled),
+.annot-fit:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.annot-tool.is-on {
+  background: var(--accent-soft);
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.annot-icon:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+.annot-icon {
+  width: 28px;
+  padding: 0;
+}
+
+.annot-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--border-subtle);
+}
+
+.annot-colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 4px;
+}
+
+.annot-color {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--ink-primary) 28%, transparent);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.annot-color.is-on {
+  box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 3.5px var(--accent);
+}
+
+.annot-color-custom {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 50%;
+  overflow: hidden;
+  cursor: pointer;
+  background: conic-gradient(#000, #fff, #d32f2f, #1d5a7a, #2d7a64, #000);
+}
+
+.annot-color-custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.annot-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.annot-range input[type='range'] {
+  width: 92px;
+  accent-color: var(--accent);
+}
+
+.annot-range-value {
+  min-width: 36px;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.annot-text-input {
+  height: 28px;
+  width: 190px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  outline: none;
+}
+
+.annot-text-input:focus {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.annot-zoom-value {
+  min-width: 40px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.annot-fit {
+  height: 26px;
+  font-size: 11.5px;
+}
+
+.image-annotator-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  background:
+    repeating-conic-gradient(var(--bg-subtle) 0% 25%, transparent 0% 50%) 50% / 18px 18px,
+    var(--bg-app);
+}
+
+.annot-canvas-wrap {
+  margin: auto;
+  padding: 28px;
+  flex-shrink: 0;
+}
+
+.annot-canvas {
+  display: block;
+  cursor: crosshair;
+  background: #ffffff;
+  box-shadow: var(--shadow-md);
+  touch-action: none;
+  user-select: none;
+  image-rendering: auto;
+}
+
+.annot-canvas.is-text {
+  cursor: text;
+}
+
+.image-annotator-state {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.image-annotator-state.is-error {
+  color: var(--danger);
+  max-width: 360px;
+}
+
+.image-annotator-state p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.image-annotator-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.image-annotator-hint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-annotator-error {
+  color: var(--danger);
+}
+
+.image-annotator-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.image-annotator-actions .btn-primary,
+.image-annotator-actions .btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}

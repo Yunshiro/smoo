@@ -198,3 +198,37 @@ export type UpdateState = {
   filePath: string | null
   error: string | null
 }
+
+export type ImageAssetReference = {
+  path: string
+  relativePath: string
+  title: string
+}
+
+export type ImageAsset = {
+  path: string
+  relativePath: string
+  name: string
+  size: number
+  mtimeMs: number
+  url: string
+  references: ImageAssetReference[]
+}
+
+export type ImageAssetScan = {
+  root: string
+  images: ImageAsset[]
+  scannedFiles: number
+  scannedAt: number
+}
+
+export type ImageTrashResult = {
+  removed: string[]
+  skipped: string[]
+  errors: Array<{ path: string; message: string }>
+}
+
+export type ImageBytes = {
+  bytes: Uint8Array
+  mime: string
+}
