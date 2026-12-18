@@ -55,7 +55,11 @@
     "preview": "vite preview",
     "electron:dev": "vite",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "ci:local": "node scripts/ci-local.mjs",
+    "ci:remote": "node scripts/trigger-workflow.mjs ci",
+    "release": "node scripts/release.mjs",
+    "release:remote": "node scripts/trigger-workflow.mjs release"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "^1.10.0",
