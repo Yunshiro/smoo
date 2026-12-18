@@ -981,7 +981,7 @@ export function PageEditor({
       const current = currentPathRef.current
       if (!current || !paths.some((item) => samePath(item, current))) return
       if (dirtyRef.current) {
-        notifyRef.current('检测到外部修改，已保留当前未保存的内容', 'info')
+        notifyRef.current('外部有修改，已保留当前内容', 'info')
         return
       }
       applyExternal(current)
@@ -1412,7 +1412,6 @@ export function PageEditor({
           current={findState.current}
           count={findState.count}
           error={findState.error}
-          sourceMode={sourceMode}
           onQueryChange={handleQueryChange}
           onReplaceTextChange={handleReplaceTextChange}
           onOptionsChange={handleOptionsChange}

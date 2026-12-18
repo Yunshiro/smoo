@@ -59,7 +59,7 @@ export function OutlinePanel({ items, activeId, pinned, onTogglePin, onSelect, o
             type="button"
             className={pinned ? 'outline-head-button is-on' : 'outline-head-button'}
             onClick={onTogglePin}
-            title={pinned ? '取消固定，点击标题后自动收起' : '固定大纲面板'}
+            title={pinned ? '取消固定' : '固定'}
             aria-label={pinned ? '取消固定大纲' : '固定大纲'}
             aria-pressed={pinned}
           >
@@ -78,7 +78,7 @@ export function OutlinePanel({ items, activeId, pinned, onTogglePin, onSelect, o
       </div>
       <div className="outline-list" ref={listRef} role="navigation" onKeyDown={onKeyDown}>
         {items.length === 0 ? (
-          <p className="outline-empty">当前页面还没有标题</p>
+          <p className="outline-empty">暂无标题</p>
         ) : (
           items.map((item) => (
             <button

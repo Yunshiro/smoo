@@ -35,8 +35,7 @@ export function WritingStatsSection({ stats }: { stats: WritingStats }) {
         <div className="settings-card writing-heatmap-card">
           <WritingHeatmap days={stats.days} weeks={53} showLabels showLegend />
           <p className="writing-heatmap-note">
-            每次保存页面时，只把相对上次的正向净新增字数计入当天。数据保存在当前工作区的
-            <code>.smoo/stats.json</code>，不会上传到网络。
+            按每日净新增字数统计，保存在 <code>.smoo/stats.json</code>。
           </p>
         </div>
       </section>

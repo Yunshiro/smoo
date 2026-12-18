@@ -41,8 +41,8 @@ export function TopBar({
           <button
             type="button"
             className="sidebar-expand no-drag"
-            title="展开菜单栏"
-            aria-label="展开菜单栏"
+            title="展开侧栏"
+            aria-label="展开侧栏"
             onClick={onExpandSidebar}
           >
             <PanelLeft size={16} strokeWidth={1.75} />
@@ -73,7 +73,7 @@ export function TopBar({
           aria-label="快速打开与命令"
         >
           <Search size={14} strokeWidth={2} />
-          <span className="quick-open-label">搜索或跳转…</span>
+          <span className="quick-open-label">搜索…</span>
           <kbd>{shortcut}</kbd>
         </button>
         <button

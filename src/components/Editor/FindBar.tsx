@@ -19,7 +19,6 @@ type Props = {
   current: number
   count: number
   error: string | null
-  sourceMode: boolean
   onQueryChange: (value: string) => void
   onReplaceTextChange: (value: string) => void
   onOptionsChange: (next: SearchOptions) => void
@@ -39,7 +38,6 @@ export function FindBar({
   current,
   count,
   error,
-  sourceMode,
   onQueryChange,
   onReplaceTextChange,
   onOptionsChange,
@@ -91,7 +89,7 @@ export function FindBar({
           type="text"
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
-          placeholder={sourceMode ? '在 Markdown 源码中查找' : '在当前文章中查找'}
+          placeholder="查找…"
           aria-label="查找内容"
           spellCheck={false}
           onKeyDown={(event) => {
@@ -147,7 +145,7 @@ export function FindBar({
           className={options.wholeWord ? 'find-option is-on' : 'find-option'}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onOptionsChange({ ...options, wholeWord: !options.wholeWord })}
-          title="全词匹配（按 Unicode 字母边界）"
+          title="全词匹配"
           aria-label="全词匹配"
           aria-pressed={options.wholeWord}
         >
@@ -158,7 +156,7 @@ export function FindBar({
           className={options.regex ? 'find-option is-on' : 'find-option'}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onOptionsChange({ ...options, regex: !options.regex })}
-          title="正则表达式（支持 $1 等替换引用）"
+          title="正则表达式"
           aria-label="正则表达式"
           aria-pressed={options.regex}
         >
@@ -183,7 +181,7 @@ export function FindBar({
             type="text"
             value={replaceText}
             onChange={(event) => onReplaceTextChange(event.target.value)}
-            placeholder={options.regex ? '替换为（可用 $1、$&）' : '替换为'}
+            placeholder={options.regex ? '替换为（$1、$&）' : '替换为'}
             aria-label="替换为"
             spellCheck={false}
             onKeyDown={(event) => {

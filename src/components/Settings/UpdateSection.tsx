@@ -106,30 +106,29 @@ export function UpdateSection() {
   let description = '正在读取当前版本信息…'
   if (phase === 'checking') {
     title = '正在检查更新'
-    description = '正在从 GitHub Releases 获取最新版本信息。'
+    description = ''
   } else if (phase === 'up-to-date') {
     title = '已是最新版本'
-    description = `当前版本 ${versionLabel(currentVersion)} 已经是最新版本。`
+    description = ''
   } else if (phase === 'available' && release) {
     title = `发现新版本 ${versionLabel(release.version)}`
-    description = release.title && release.title !== release.tag ? release.title : '可以下载并安装新版本。'
+    description = release.title && release.title !== release.tag ? release.title : ''
   } else if (phase === 'downloading' && release) {
     title = `正在下载 ${versionLabel(release.version)}`
-    description = '下载完成后可以打开安装程序覆盖安装旧版本。'
+    description = ''
   } else if (phase === 'downloaded') {
     title = '更新安装包已下载'
-    description = '打开安装程序并按提示完成安装，安装完成后重新启动 Smoo 即可。'
+    description = '安装后重启 Smoo。'
   } else if (phase === 'error') {
     title = '检查或下载更新失败'
     description = '请检查网络连接后重试，或打开发布页手动下载安装包。'
   } else if (phase === 'idle' && state) {
     title = '检查更新'
-    description = '点击下方按钮从 GitHub Releases 检查新版本。'
+    description = ''
   }
 
   return (
     <section className="settings-group">
-      <h2>应用更新</h2>
       <div className="settings-card update-card">
         <div className="update-head">
           <span className="update-mark" aria-hidden>
@@ -145,7 +144,7 @@ export function UpdateSection() {
           </span>
           <div className="update-copy">
             <strong>{title}</strong>
-            <p>{description}</p>
+            {description && <p>{description}</p>}
             {state && (
               <div className="update-versions">
                 <span>
@@ -166,7 +165,7 @@ export function UpdateSection() {
         {state?.error && <p className="update-error">{state.error}</p>}
 
         {phase === 'available' && release && !release.asset && (
-          <p className="update-warning">这个版本没有提供适用于当前系统的安装包，请打开发布页手动下载。</p>
+          <p className="update-warning">当前系统没有可用安装包，请从发布页下载。</p>
         )}
 
         {phase === 'downloading' && progress && (
@@ -182,10 +181,7 @@ export function UpdateSection() {
               )}
             </div>
             <div className="update-progress-meta">
-              <span>
-                正在下载安装包…
-                {progress.percent !== null ? ` ${progress.percent}%` : ''}
-              </span>
+              <span>{progress.percent !== null ? `${progress.percent}%` : ''}</span>
               <span>
                 {formatBytes(progress.downloaded)}
                 {progress.total ? ` / ${formatBytes(progress.total)}` : ''}
@@ -250,10 +246,7 @@ export function UpdateSection() {
           </button>
         </div>
 
-        <p className="update-footnote">
-          更新只替换应用本体，不会修改工作区里的笔记、配置和统计。Windows 会打开安装程序覆盖安装；macOS
-          会打开下载的磁盘映像；Linux 会打开下载的 AppImage。
-        </p>
+        <p className="update-footnote">只更新应用，不影响工作区数据。</p>
       </div>
     </section>
   )

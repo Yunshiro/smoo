@@ -120,8 +120,8 @@ export function Sidebar({
           <button
             type="button"
             className="tool-icon collapse-toggle"
-            title="折叠菜单栏"
-            aria-label="折叠菜单栏"
+            title="折叠侧栏"
+            aria-label="折叠侧栏"
             onClick={onCollapse}
           >
             <PanelLeftClose size={16} strokeWidth={1.75} />
@@ -207,7 +207,6 @@ export function Sidebar({
                   <FilePlus size={18} strokeWidth={1.6} />
                 </span>
                 <p>还没有页面</p>
-                <span>从这里开始写下第一篇笔记。</span>
                 <button type="button" className="btn-primary tree-empty-action" onClick={() => void createNow('file')}>
                   新建页面
                 </button>

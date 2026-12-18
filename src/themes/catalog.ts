@@ -32,7 +32,7 @@ export const themes: ColorTheme[] = [
   {
     id: 'geist-light',
     name: '精密黑白',
-    description: '纯净白底与中性灰阶，专注而克制。',
+    description: '白底灰阶',
     appearance: 'light',
     chrome: { appearance: 'light', background: '#FFFFFF', symbol: '#171717' },
     swatches: ['#FFFFFF', '#FAFAFA', '#EAEAEA', '#171717'],
@@ -48,7 +48,7 @@ export const themes: ColorTheme[] = [
   {
     id: 'geist-dark',
     name: '黑曜微光',
-    description: '近黑画布、柔和白字与低亮度层次。',
+    description: '近黑浅字',
     appearance: 'dark',
     chrome: { appearance: 'dark', background: '#0A0A0A', symbol: '#EDEDED' },
     swatches: ['#0A0A0A', '#111111', '#171717', '#EDEDED'],
@@ -64,7 +64,7 @@ export const themes: ColorTheme[] = [
   {
     id: 'dunhuang',
     name: '敦煌矿物',
-    description: '风化沙岩底，石青、朱砂与残金点缀。',
+    description: '沙岩矿物色',
     appearance: 'light',
     chrome: { appearance: 'light', background: '#E7DAC2', symbol: '#2A1D14' },
     swatches: ['#E7DAC2', '#1D5A7A', '#B8422B', '#C49A3A'],
@@ -80,7 +80,7 @@ export const themes: ColorTheme[] = [
   {
     id: 'anthropic',
     name: '暖纸陶土',
-    description: 'Anthropic 风格：象牙暖纸、石板墨色与陶土橙，衬线标题配无衬线正文。',
+    description: '暖纸陶土色',
     appearance: 'light',
     chrome: { appearance: 'light', background: '#FAF9F5', symbol: '#141413' },
     swatches: ['#FAF9F5', '#F0EEE6', '#D97757', '#141413'],

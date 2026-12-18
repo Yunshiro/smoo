@@ -288,7 +288,7 @@ export function AgentPanel({
               </span>
               <div>
                 <strong>连接模型</strong>
-                <p>使用 OpenAI 兼容接口。配置只保存在当前工作区的 .smoo/config.json，密钥保存后不会再显示。</p>
+                <p>OpenAI 兼容接口 · 配置保存在 .smoo/config.json，密钥不回显</p>
               </div>
             </div>
             <label>
@@ -349,7 +349,6 @@ export function AgentPanel({
               <Sparkles size={18} strokeWidth={1.7} />
             </span>
             <strong>和 Agent 一起写</strong>
-            <p>它可以阅读工作区资料、改写当前页面。试试下面的提示词：</p>
             <div className="agent-suggestions">
               {suggestions.map((item) => (
                 <button
@@ -445,29 +444,27 @@ export function AgentPanel({
             </button>
           )}
         </div>
-        <div className="agent-compose-foot">
-          <p className="agent-compose-hint">
-            {terminating
-              ? '正在终止对话…'
-              : toolActivity
-                ? toolActivity
-                : busy
-                  ? '正在回复… 可停止生成或终止对话'
-                  : 'Enter 发送 · Shift+Enter 换行'}
-          </p>
-          {hasConversation && (
-            <button
-              type="button"
-              className="agent-terminate"
-              title="终止当前对话并清空聊天记录"
-              disabled={terminating}
-              onClick={() => void terminate()}
-            >
-              <CircleStop size={12} strokeWidth={1.9} />
-              {terminating ? '正在终止…' : '终止对话'}
-            </button>
-          )}
-        </div>
+        {(terminating || toolActivity || busy || hasConversation) && (
+          <div className="agent-compose-foot">
+            {(terminating || toolActivity || busy) && (
+              <p className="agent-compose-hint">
+                {terminating ? '正在终止对话…' : toolActivity ? toolActivity : '正在回复…'}
+              </p>
+            )}
+            {hasConversation && (
+              <button
+                type="button"
+                className="agent-terminate"
+                title="终止当前对话并清空聊天记录"
+                disabled={terminating}
+                onClick={() => void terminate()}
+              >
+                <CircleStop size={12} strokeWidth={1.9} />
+                {terminating ? '正在终止…' : '终止对话'}
+              </button>
+            )}
+          </div>
+        )}
       </form>
     </aside>
   )

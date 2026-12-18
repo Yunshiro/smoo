@@ -213,7 +213,7 @@ function mathNodeView(displayMode: boolean) {
       const actions = document.createElement('div')
       actions.className = 'math-editor-actions'
       const hint = document.createElement('span')
-      hint.textContent = displayMode ? 'Ctrl/⌘ + Enter 完成 · Esc 取消' : 'Enter 完成 · Esc 取消'
+      hint.textContent = displayMode ? 'Ctrl/⌘+Enter · Esc' : 'Enter · Esc'
       const done = document.createElement('button')
       done.type = 'button'
       done.textContent = '完成'
@@ -403,14 +403,14 @@ const mermaidView = $view(mermaidSchema.node, () => (node, view, getPos) => {
       body.replaceChildren()
       const empty = document.createElement('div')
       empty.className = 'mermaid-placeholder'
-      empty.textContent = '空 Mermaid 图表，点击“编辑源码”填写内容'
+      empty.textContent = '空图表，点击「编辑源码」添加'
       body.append(empty)
       return
     }
     body.replaceChildren()
     const loading = document.createElement('div')
     loading.className = 'mermaid-placeholder'
-    loading.textContent = '正在渲染图表…'
+    loading.textContent = '渲染中…'
     body.append(loading)
     try {
       const loaded = await loadMermaid()
@@ -481,7 +481,7 @@ const mermaidView = $view(mermaidSchema.node, () => (node, view, getPos) => {
     const actions = document.createElement('div')
     actions.className = 'mermaid-editor-actions'
     const hint = document.createElement('span')
-    hint.textContent = 'Ctrl/⌘ + Enter 完成'
+    hint.textContent = 'Ctrl/⌘+Enter'
     const cancel = document.createElement('button')
     cancel.type = 'button'
     cancel.textContent = '取消'

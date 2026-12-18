@@ -103,7 +103,7 @@ export function WorkspaceMenu({
                     <button
                       type="button"
                       className="row-remove"
-                      title="从列表移除，不删除文件夹"
+                      title="仅移出列表，不删除文件"
                       aria-label={`从列表移除 ${workspace.name}`}
                       onClick={() => onForget(workspace.path)}
                     >
@@ -157,7 +157,7 @@ export function WorkspaceMenu({
 
           <div className="menu-split" />
           <label className="rename-field">
-            <span>当前文件夹名称</span>
+            <span>工作区名称</span>
             <input
               value={name}
               aria-label="重命名工作区文件夹"

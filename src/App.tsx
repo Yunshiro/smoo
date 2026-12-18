@@ -107,11 +107,6 @@ function EmptyCanvas({
         <FilePlus size={22} strokeWidth={1.6} />
       </span>
       <h2>{treeEmpty ? '从第一行开始' : '选择或创建页面'}</h2>
-      <p>
-        {treeEmpty
-          ? '这个工作区还是空的。新建一篇页面，把想法写下来。'
-          : '从左侧文件树打开页面，或新建一篇页面开始记录。'}
-      </p>
       <div className="empty-actions">
         <button type="button" className="btn-primary" onClick={onCreatePage}>
           <FilePlus size={15} strokeWidth={1.9} />
@@ -699,7 +694,7 @@ export default function App() {
       },
       {
         id: 'save',
-        label: '立即保存当前页面',
+        label: '保存当前页',
         hint: modShortcutLabel(['Mod', 'S']),
         keywords: 'save flush 保存',
         icon: <Save size={15} strokeWidth={1.8} />,
@@ -710,7 +705,7 @@ export default function App() {
       },
       {
         id: 'find-in-page',
-        label: '在当前文章中查找与替换',
+        label: '查找与替换',
         hint: modShortcutLabel(['Mod', 'F']),
         keywords: 'find replace search regex 查找 替换 搜索 正则 当前页面',
         icon: <Replace size={15} strokeWidth={1.8} />,
@@ -724,7 +719,7 @@ export default function App() {
       },
       {
         id: 'toggle-outline',
-        label: '切换文档大纲',
+        label: '文档大纲',
         keywords: 'outline toc headings 大纲 目录 标题 跳转',
         icon: <ListTree size={15} strokeWidth={1.8} />,
         run: () => {
@@ -747,7 +742,7 @@ export default function App() {
       },
       {
         id: 'toggle-source',
-        label: '切换 Markdown 源码模式',
+        label: '源码模式',
         hint: modShortcutLabel(['Mod', '/']),
         keywords: 'markdown source raw mode 源码 公式 模式 精确 编辑',
         icon: <FileCode2 size={15} strokeWidth={1.8} />,
@@ -793,7 +788,7 @@ export default function App() {
       },
       {
         id: 'open-workspace',
-        label: '打开工作区文件夹…',
+        label: '打开工作区…',
         keywords: 'workspace open folder 工作区 打开 文件夹',
         icon: <FolderOpen size={15} strokeWidth={1.8} />,
         run: openWorkspaceFolder,

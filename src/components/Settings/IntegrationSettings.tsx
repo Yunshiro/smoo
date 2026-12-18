@@ -7,12 +7,10 @@ import {
   FileText,
   FolderOpen,
   GitBranch,
-  Link2,
   LoaderCircle,
   Plug,
   Plus,
   RefreshCw,
-  Server,
   Sparkles,
   Trash2,
   Upload,
@@ -110,12 +108,7 @@ function WorkspaceConfigSection() {
       <div className="settings-card integration-card">
         <div className="integration-head">
           <div className="integration-copy">
-            <strong>
-              <FolderOpen size={14} strokeWidth={1.8} /> 所有工作区配置都保存在 .smoo 文件夹
-            </strong>
-            <p>
-              点击「打开」会用系统默认编辑器打开对应的 JSON 文件；配置只保存在当前工作区的 .smoo 文件夹，随工作区一起移动。
-            </p>
+            <p>点击「打开」用默认编辑器编辑 JSON。</p>
           </div>
           <button type="button" className="integration-btn" onClick={() => void openFolder()}>
             <FolderOpen size={13} strokeWidth={1.8} />
@@ -282,11 +275,7 @@ function McpClientSection() {
       <div className="settings-card integration-card">
         <div className="integration-head">
           <div className="integration-copy">
-            <strong>连接外部 MCP 服务器</strong>
-            <p>
-              支持本地 stdio 命令和 Streamable HTTP，配置直接保存在当前工作区的{' '}
-              <code>.smoo/mcp.json</code>。已连接服务器的工具会出现在 Agent 工具箱中，每次调用前按权限设置确认。
-            </p>
+            <p>支持 stdio / Streamable HTTP，调用权限见下方。</p>
           </div>
           <div className="integration-head-actions">
             <button
@@ -426,9 +415,7 @@ function McpClientSection() {
 
         <div className="mcp-servers">
           {status && status.servers.length === 0 && (
-            <p className="integration-empty">
-              还没有配置 MCP 服务器。可以直接编辑 <code>.smoo/mcp.json</code> 或点击「添加服务器」。
-            </p>
+            <p className="integration-empty">暂无 MCP 服务器</p>
           )}
           {status?.servers.map((server) => {
             const busy = busyId === server.id
@@ -608,12 +595,8 @@ function BuiltInServerSection() {
       <div className="settings-card integration-card">
         <div className="integration-head">
           <div className="integration-copy">
-            <strong>
-              <Server size={14} strokeWidth={1.8} /> 让 Claude Code、Codex、Cursor 等工具访问 Smoo
-            </strong>
             <p>
-              开启后，外部 MCP 客户端可以列出/读取/搜索/编辑当前工作区页面，并通过 revision 避免覆盖冲突；还支持读取当前选区。服务开关、端口与令牌保存在{' '}
-              <code>.smoo/mcp-server.json</code>。
+              外部工具可读写当前工作区；配置保存在 <code>.smoo/mcp-server.json</code>。
             </p>
           </div>
           <div className="integration-head-actions">
@@ -652,7 +635,7 @@ function BuiltInServerSection() {
             </div>
             <div className="mcp-config-preview">
               <div className="mcp-config-preview-head">
-                <span>HTTP 客户端配置（推荐）</span>
+                <span>HTTP 配置</span>
                 <button
                   type="button"
                   className="integration-btn is-small"
@@ -666,7 +649,7 @@ function BuiltInServerSection() {
             </div>
             <div className="mcp-config-preview">
               <div className="mcp-config-preview-head">
-                <span>stdio 桥接配置（需先在 设置 → 终端 安装 smoo 命令）</span>
+                <span>stdio 配置</span>
                 <button
                   type="button"
                   className="integration-btn is-small"
@@ -688,9 +671,7 @@ function BuiltInServerSection() {
                 <RefreshCw size={13} strokeWidth={1.8} />
                 重新生成令牌
               </button>
-              <span className="integration-footnote">
-                令牌只保存在本机 userData 中；重新生成后所有已连接客户端都需要更新配置。
-              </span>
+              <span className="integration-footnote">重新生成后需更新已连接的客户端。</span>
             </div>
           </>
         )}
@@ -901,13 +882,8 @@ function GitSection() {
       <div className="settings-card integration-card">
         <div className="integration-head">
           <div className="integration-copy">
-            <strong>
-              <GitBranch size={14} strokeWidth={1.8} /> 用 Git 记录工作区变更并同步到远程
-            </strong>
             <p>
-              为当前工作区初始化仓库、查看变更并提交，也可以配置远程仓库进行拉取、推送与一键同步。初始化与提交时会把{' '}
-              <code>.smoo/</code> 加入忽略，避免提交密钥与配置；自动提交与远程配置偏好保存在{' '}
-              <code>.smoo/git.json</code>。未安装 Git 的电脑会自动使用内置 Git 实现，无需额外安装 Git；内置模式支持 HTTPS 远程仓库，SSH 远程需要本机安装 Git。
+              配置保存在 <code>.smoo/git.json</code>；未安装 Git 时自动使用内置实现（仅 HTTPS）。
             </p>
           </div>
           <div className="integration-head-actions">
@@ -936,7 +912,7 @@ function GitSection() {
         )}
         {status?.available && !status.isRepo && (
           <div className="git-empty">
-            <p>当前工作区还没有 Git 仓库。可以点击初始化，或在下方填写远程地址后保存/让 Agent 一键配置。</p>
+            <p>尚未初始化 Git 仓库</p>
             <button
               type="button"
               className="integration-btn is-primary"
@@ -1006,9 +982,7 @@ function GitSection() {
                 <strong>
                   <Cloud size={14} strokeWidth={1.8} /> 远程仓库同步
                 </strong>
-                <p>
-                  手动填写远程仓库地址、远端名称和分支后保存；也可以点击「Agent 一键配置」，让 Agent 检查状态并调用 Git 工具完成配置与首次同步。同步会先提交本地未提交更改，再拉取合并远程分支并推送。
-                </p>
+                <p>同步 = 提交 + 拉取合并 + 推送。</p>
               </div>
 
               {status.isRepo && status.remoteUrl ? (
@@ -1045,9 +1019,7 @@ function GitSection() {
                   </span>
                 </div>
               ) : (
-                <p className="integration-empty">
-                  还没有配置远程仓库。填写下方地址后保存，或让 Agent 帮你一键配置并同步。
-                </p>
+                <p className="integration-empty">尚未配置远程仓库</p>
               )}
 
               <div className="git-remote-form">
@@ -1055,7 +1027,8 @@ function GitSection() {
                   远程仓库地址
                   <input
                     value={remoteUrl}
-                    placeholder="https://github.com/用户名/仓库.git（私有仓库可填 https://用户名:令牌@github.com/...）"
+                    placeholder="https://github.com/user/repo.git"
+                    title="私有仓库可填 https://用户名:令牌@github.com/..."
                     spellCheck={false}
                     onChange={(event) => setRemoteUrl(event.target.value)}
                   />
@@ -1151,9 +1124,7 @@ function GitSection() {
                       )}
                       {busy === 'push' ? '正在推送…' : '推送'}
                     </button>
-                    <span className="integration-footnote">
-                      「同步」会先提交本地更改再合并远程分支并推送；单独拉取或推送需要先提交干净。
-                    </span>
+
                   </div>
                 </>
               )}
@@ -1191,12 +1162,8 @@ function LinkAndCommandsSection() {
       <h2>链接与命令</h2>
       <div className="settings-card integration-card">
         <div className="integration-copy">
-          <strong>
-            <Link2 size={14} strokeWidth={1.8} /> 外部链接打开工作区或页面
-          </strong>
           <p>
-            已注册 <code>smoo://</code> 链接协议。支持 <code>smoo://open?path=目录</code>、
-            <code>smoo://open?path=文件.md</code>，或用 <code>?page=相对路径</code> 在工作区内定位页面。
+            已注册 <code>smoo://</code> 协议，格式见下方示例。
           </p>
         </div>
         <div className="mcp-config-preview">
@@ -1224,9 +1191,8 @@ function LinkAndCommandsSection() {
             <Plug size={14} strokeWidth={1.8} /> Slash 命令与页面模板
           </strong>
           <p>
-            命令面板里可直接调用内置 Agent 命令（润色、续写、总结、纠错）和页面模板（会议记录、周报、读书笔记）。
-            还可以在工作区 <code>.smoo/commands.json</code> 中添加自定义命令：<code>prompt</code> 会发送给 Agent，
-            <code>template</code> 会创建新页面并替换 <code>{'{{title}}'}</code>。
+            自定义命令写入 <code>.smoo/commands.json</code>：<code>prompt</code> 发给 Agent，
+            <code>template</code> 创建新页面。
           </p>
         </div>
         <div className="mcp-config-preview">

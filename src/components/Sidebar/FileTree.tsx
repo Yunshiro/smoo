@@ -301,8 +301,8 @@ export function FileTree(props: Props) {
           title={`删除「${pendingDelete.name}」`}
           message={
             pendingDelete.kind === 'directory'
-              ? '这个文件夹和里面的内容会从磁盘删除，无法恢复。'
-              : '这个页面会从磁盘删除，无法恢复。'
+              ? '将永久删除该文件夹及其内容。'
+              : '将永久删除该页面。'
           }
           confirmLabel="删除"
           onCancel={() => setPendingDelete(null)}

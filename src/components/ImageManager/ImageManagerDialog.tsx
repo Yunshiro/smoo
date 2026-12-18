@@ -152,7 +152,7 @@ export function ImageManagerDialog({ onClose }: Props) {
             </span>
             <div>
               <h2>图片资源</h2>
-              <p>管理应用托管的 .smoo/images 图片，清理前会再次检查引用</p>
+              <p>管理 .smoo/images 中的图片</p>
             </div>
           </div>
           <div className="image-manager-head-actions">
@@ -174,15 +174,11 @@ export function ImageManagerDialog({ onClose }: Props) {
         <div className="image-manager-summary">
           <div className="image-manager-stat">
             <span className="image-manager-stat-value">{images.length}</span>
-            <span>托管图片 · {formatBytes(totalBytes)}</span>
+            <span>图片 · {formatBytes(totalBytes)}</span>
           </div>
           <div className="image-manager-stat">
             <span className="image-manager-stat-value">{unused.length}</span>
             <span>未引用 · {formatBytes(unusedBytes)}</span>
-          </div>
-          <div className="image-manager-stat is-muted">
-            <span>已扫描 {scan?.scannedFiles ?? 0} 个文本文件</span>
-            {scan?.scannedAt && <span>更新于 {new Date(scan.scannedAt).toLocaleTimeString('zh-CN')}</span>}
           </div>
         </div>
 
@@ -248,7 +244,7 @@ export function ImageManagerDialog({ onClose }: Props) {
           ) : visible.length === 0 ? (
             <div className="image-manager-state">
               <Images size={22} strokeWidth={1.6} />
-              <p>{filter === 'unused' ? '没有未被引用的图片' : '还没有托管图片，粘贴或拖入图片后会出现在这里'}</p>
+              <p>{filter === 'unused' ? '暂无未引用图片' : '暂无图片'}</p>
             </div>
           ) : (
             visible.map((image) => {
@@ -285,17 +281,15 @@ export function ImageManagerDialog({ onClose }: Props) {
                     <div className="image-manager-meta">
                       {formatBytes(image.size)} · {formatDate(image.mtimeMs)}
                     </div>
-                    <div className="image-manager-refs">
-                      {isUnused ? (
-                        <span className="image-manager-unused-tag">未被任何页面引用</span>
-                      ) : (
-                        image.references.map((reference) => (
+                    {image.references.length > 0 && (
+                      <div className="image-manager-refs">
+                        {image.references.map((reference) => (
                           <span key={reference.path} className="image-manager-ref" title={reference.relativePath}>
                             {reference.title}
                           </span>
-                        ))
-                      )}
-                    </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="image-manager-row-actions">
                     {isUnused ? (
@@ -328,7 +322,6 @@ export function ImageManagerDialog({ onClose }: Props) {
         </div>
 
         <footer className="image-manager-foot">
-          <span>清理只会把应用托管的未引用图片移入系统回收站，不会自动删除或处理工作区里的其他图片。</span>
           <button type="button" className="btn-secondary" onClick={onClose}>
             关闭
           </button>
@@ -338,7 +331,7 @@ export function ImageManagerDialog({ onClose }: Props) {
       {confirming && (
         <ConfirmDialog
           title="将未引用图片移入回收站？"
-          message={`即将把 ${selectedUnused.length} 张共 ${formatBytes(selectedBytes)} 的图片移入系统回收站。清理前会再次扫描引用；仍被页面引用的图片会被跳过。`}
+          message={`${selectedUnused.length} 张图片（${formatBytes(selectedBytes)}）将移入回收站；仍被引用的会自动跳过。`}
           confirmLabel={deleting ? '正在清理…' : '移入回收站'}
           onConfirm={() => void trashSelected()}
           onCancel={() => {

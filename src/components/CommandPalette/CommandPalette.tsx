@@ -392,7 +392,6 @@ export function CommandPalette({ open, onClose, files, recentPaths, commands, on
           {items.length === 0 && !contentLoading && (
             <div className="palette-empty">
               <p>没有找到匹配结果</p>
-              <span>试试页面标题中的字词，或输入命令名称。</span>
             </div>
           )}
         </div>

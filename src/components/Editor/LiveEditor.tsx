@@ -67,7 +67,6 @@ import type {
   TableContext,
 } from './editorTypes'
 import { cursorPositionAt, type CursorPosition } from '../../lib/cursorPosition'
-import { modShortcutLabel } from '../../lib/platform'
 import { expandReplacement, type SearchOptions } from '../../lib/textSearch'
 import { useToast } from '../Toast/Toast'
 import './LiveEditor.css'
@@ -167,7 +166,7 @@ const placeholderPlugin = $prose(
           return DecorationSet.create(state.doc, [
             Decoration.node(0, first.nodeSize, {
               class: 'is-empty',
-              'data-placeholder': `开始写作，或按 ${modShortcutLabel(['Mod', 'K'])} 打开命令面板…`,
+              'data-placeholder': '开始写作…',
             }),
           ])
         },
@@ -965,7 +964,6 @@ export function LiveEditor({
                   altEditingRef.current = true
                   setAltEditing(true)
                 }}
-                title="编辑替代文本"
               >
                 <Pencil size={13} strokeWidth={1.8} />
                 替代文本
@@ -977,16 +975,15 @@ export function LiveEditor({
                   setAnnotator(selectedImage)
                   setLightbox(null)
                 }}
-                title="遮挡涂抹或添加文字"
+                title="编辑图片"
               >
                 <ImageIcon size={13} strokeWidth={1.8} />
-                标注
+                编辑图片
               </button>
               <button
                 type="button"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={openLightboxForSelected}
-                title="放大预览"
               >
                 预览
               </button>
@@ -1054,7 +1051,7 @@ export function LiveEditor({
           onSaved={(nextSrc) => {
             replaceImageSrc(annotator.pos, annotator.src, nextSrc)
             setAnnotator(null)
-            notify('已保存压平后的标注图片', 'success')
+            notify('已保存编辑后的图片', 'success')
           }}
         />
       )}

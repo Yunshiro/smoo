@@ -85,7 +85,7 @@ export function FormatBar({
           <FileCode2 size={14} strokeWidth={1.8} />
           <span>Markdown 源码模式</span>
           <span className="format-source-hint">
-            直接编辑原始 Markdown，按 {modShortcutLabel(['Mod', '/'])} 返回所见即所得
+            按 {modShortcutLabel(['Mod', '/'])} 返回预览
           </span>
         </div>
       ) : (
@@ -194,7 +194,6 @@ export function FormatBar({
         <button
           type="button"
           className={outlineOpen ? 'format-source is-on' : 'format-source'}
-          title="打开文档大纲"
           aria-label={outlineOpen ? '收起文档大纲' : '打开文档大纲'}
           aria-pressed={outlineOpen}
           onMouseDown={holdSelection}
@@ -206,7 +205,7 @@ export function FormatBar({
         <button
           type="button"
           className={sourceMode ? 'format-source is-on' : 'format-source'}
-          title={`${sourceMode ? '退出' : '切换'} Markdown 源码模式 (${modShortcutLabel(['Mod', '/'])})`}
+          title={`Markdown 源码（${modShortcutLabel(['Mod', '/'])}）`}
           aria-label={sourceMode ? '退出 Markdown 源码模式' : '切换 Markdown 源码模式'}
           aria-pressed={sourceMode}
           onMouseDown={holdSelection}
@@ -219,7 +218,7 @@ export function FormatBar({
           <button
             type="button"
             className={agentOpen ? 'format-agent is-on' : 'format-agent'}
-            title={`${agentOpen ? '关闭' : '打开'} Agent 面板 (${modShortcutLabel(['Mod', 'Shift', 'A'])})`}
+            title={`Agent 面板（${modShortcutLabel(['Mod', 'Shift', 'A'])}）`}
             aria-label={agentOpen ? '关闭 Agent' : '打开 Agent'}
             aria-pressed={agentOpen}
             onMouseDown={holdSelection}
@@ -241,7 +240,6 @@ export function FormatBar({
         </span>
         <span
           className="cursor-position"
-          title={`光标位置：第 ${cursor.line} 行，第 ${cursor.column} 列`}
           aria-label={`第 ${cursor.line} 行，第 ${cursor.column} 列`}
         >
           Ln {cursor.line}, Col {cursor.column}

@@ -68,13 +68,13 @@ const workModes: {
   {
     id: 'writing',
     name: '纯净写作',
-    description: '只保留页面与格式工具，界面安静、专注。',
+    description: '仅页面与格式工具',
     icon: PenLine,
   },
   {
     id: 'agent',
     name: 'Agent 协作',
-    description: '在右侧打开 Agent 面板，让它读取资料并一起修改当前页面。',
+    description: '右侧打开 Agent 面板，协助读写页面',
     icon: MessagesSquare,
   },
 ]
@@ -191,8 +191,7 @@ function TerminalSettings() {
           <div className="cli-copy">
             <strong>在终端中打开工作区</strong>
             <p>
-              安装后可在任意终端输入 <code>smoo</code> 直接打开文件夹，并在已运行的 Smoo
-              窗口中切换工作区。
+              在终端用 <code>smoo</code> 打开工作区，已运行时切换当前窗口。
             </p>
           </div>
           <div className="cli-terminal" aria-hidden>
@@ -268,49 +267,40 @@ function TerminalSettings() {
             </button>
           )}
         </div>
-        <p className="cli-footnote">
-          安装只影响当前用户，不需要管理员权限；完成后请新开一个终端窗口。
-        </p>
+        <p className="cli-footnote">仅当前用户生效 · 安装后重开终端</p>
       </div>
     </section>
   )
 }
 
 export function SettingsPage({ section, themeId, onSelectTheme, mode, onSelectMode, stats }: Props) {
-  const meta: Record<SettingsSection, { title: string; description: string; icon: typeof Palette }> = {
+  const meta: Record<SettingsSection, { title: string; icon: typeof Palette }> = {
     mode: {
       title: '模式',
-      description: '选择更适合当前任务的界面。之后随时可以切换。',
       icon: PenLine,
     },
     theme: {
       title: '主题',
-      description: '四套精心调校的配色。切换后立即应用到整个界面。',
       icon: Palette,
     },
     stats: {
       title: '统计',
-      description: '回顾每天的写作量。数据只保存在当前工作区。',
       icon: ChartColumn,
     },
     shortcuts: {
       title: '快捷键',
-      description: '所有快捷键都可以直接使用，无需额外配置。',
       icon: Keyboard,
     },
     terminal: {
       title: '终端',
-      description: '把 smoo 命令加入环境变量，在终端里直接打开工作区。',
       icon: Terminal,
     },
     integrations: {
       title: '集成',
-      description: '连接 MCP、Git、链接协议和命令模板，让 Smoo 与其他工具协作。',
       icon: Plug,
     },
     updates: {
       title: '更新',
-      description: '检查并安装 Smoo 新版本。更新只替换应用本体，不影响工作区数据。',
       icon: Download,
     },
   }
@@ -320,12 +310,10 @@ export function SettingsPage({ section, themeId, onSelectTheme, mode, onSelectMo
   return (
     <div className="settings-page">
       <header className="settings-header">
-        <span className="settings-eyebrow">
+        <span className="settings-eyebrow" aria-hidden>
           <HeaderIcon size={13} strokeWidth={2} />
-          设置
         </span>
         <h1>{page.title}</h1>
-        <p>{page.description}</p>
       </header>
 
       {section === 'mode' && (
