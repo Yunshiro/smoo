@@ -1,6 +1,6 @@
 {
   "name": "smoo",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0-beta.2",
   "description": "Notion-like markdown editor on Electron",
   "main": "dist-electron/main.js",
   "type": "module",
