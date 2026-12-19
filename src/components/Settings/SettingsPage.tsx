@@ -316,6 +316,7 @@ export function SettingsPage({ section, themeId, onSelectTheme, mode, onSelectMo
         <h1>{page.title}</h1>
       </header>
 
+      <div key={section} className="settings-content">
       {section === 'mode' && (
         <section className="settings-group">
           <h2>写作方式</h2>
@@ -409,6 +410,7 @@ export function SettingsPage({ section, themeId, onSelectTheme, mode, onSelectMo
       {section === 'terminal' && <TerminalSettings />}
       {section === 'integrations' && <IntegrationSettings />}
       {section === 'updates' && <UpdateSection />}
+      </div>
     </div>
   )
 }

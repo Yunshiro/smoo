@@ -147,6 +147,7 @@
   margin-left: 11px;
   padding-left: 5px;
   border-left: 1px solid var(--border-subtle);
+  animation: view-in var(--motion-fast) var(--ease-out) both;
 }
 
 .tree-icon {
@@ -176,7 +177,8 @@
   transition:
     opacity var(--motion-fast),
     background var(--motion-fast),
-    color var(--motion-fast);
+    color var(--motion-fast),
+    scale var(--motion-press) var(--ease-press);
 }
 
 .tree-row:hover .tree-more,
@@ -252,7 +254,12 @@
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-md);
-  animation: scale-in 0.14s var(--ease-spring) both;
+  animation: scale-in var(--motion-enter) var(--ease-spring) both;
+}
+
+.tree-menu[data-state='closing'] {
+  pointer-events: none;
+  animation: scale-out var(--motion-exit) var(--ease-out) both;
 }
 
 .tree-menu button {

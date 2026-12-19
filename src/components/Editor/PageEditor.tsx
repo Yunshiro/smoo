@@ -1347,7 +1347,7 @@ export function PageEditor({
   }
 
   return (
-    <div className="page-inner">
+    <div className="page-inner page-content" key={pageKey}>
       <div className="page-head">
         <textarea
           ref={titleAreaRef}

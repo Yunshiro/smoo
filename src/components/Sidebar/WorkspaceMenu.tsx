@@ -1,6 +1,7 @@
 import { Check, ChevronDown, FolderOpen, Plus, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Workspace } from '../../types/workspace'
+import { usePresence } from '../../hooks/usePresence'
 import './WorkspaceMenu.css'
 
 type Props = {
@@ -32,6 +33,13 @@ export function WorkspaceMenu({
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState(active.name)
   const rootRef = useRef<HTMLDivElement>(null)
+  const presence = usePresence(open, 110)
+
+  useLayoutEffect(() => {
+    if (open) return
+    const target = document.activeElement
+    if (target instanceof HTMLElement && target.closest('.workspace-popover')) target.blur()
+  }, [open])
 
   useEffect(() => {
     setName(active.name)
@@ -79,8 +87,13 @@ export function WorkspaceMenu({
         <ChevronDown size={14} className={open ? 'chevron is-open' : 'chevron'} />
       </button>
 
-      {open && (
-        <div className="workspace-popover" role="dialog" aria-label="工作区">
+      {presence.visible && (
+        <div
+          className="workspace-popover"
+          data-state={presence.state}
+          role="dialog"
+          aria-label="工作区"
+        >
           <p className="menu-label">工作区</p>
           <ul className="workspace-list">
             {workspaces.map((workspace) => {

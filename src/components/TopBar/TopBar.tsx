@@ -35,7 +35,7 @@ export function TopBar({
   const shortcut = modShortcutLabel(['Mod', 'K'])
 
   return (
-    <header className="topbar drag-region">
+    <header className={sidebarCollapsed ? 'topbar is-sidebar-collapsed drag-region' : 'topbar drag-region'}>
       <nav className="breadcrumb" aria-label="面包屑">
         {sidebarCollapsed && (
           <button

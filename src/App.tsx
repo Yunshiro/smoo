@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react'
 import {
   FileCode2,
   FilePlus,
@@ -29,6 +37,7 @@ import { useTheme } from './hooks/useTheme'
 import { useWorkMode } from './hooks/useWorkMode'
 import { useWorkspace } from './hooks/useWorkspace'
 import { useResizableWidth } from './hooks/useResizableWidth'
+import { usePresence } from './hooks/usePresence'
 import { useWritingStats } from './hooks/useWritingStats'
 import { titleFromFileName } from './lib/pageTitle'
 import { fileBasename, fileParentDir, flattenFiles, samePath } from './lib/tree'
@@ -813,57 +822,78 @@ export default function App() {
   ])
 
   const sidebarVisible = Boolean(active) && !sidebarCollapsed
+  const sidebarPresence = usePresence(sidebarVisible, 220)
+  const agentVisible = mode === 'agent' && agentOpen && screen === 'editor'
+  const agentPresence = usePresence(agentVisible, 220)
+  const sidebarSlotWidth = sidebarResize.width + 1
+  const agentSlotWidth = agentResize.width + 1
+
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    if (!(active instanceof HTMLElement)) return
+    if (!sidebarVisible && active.closest('.sidebar-slot')) active.blur()
+    if (!agentVisible && active.closest('.agent-slot')) active.blur()
+  }, [sidebarVisible, agentVisible])
 
   return (
     <div className="app-shell">
-      {active && sidebarVisible && (
-        <>
-          <Sidebar
-            workspaces={workspace.state?.workspaces ?? []}
-            active={active}
-            tree={workspace.tree}
-            activePath={activePath}
-            width={sidebarResize.width}
-            onSelect={handleSelect}
-            onCreateFile={handleCreateFile}
-            onCreateFolder={handleCreateFolder}
-            onRenamePath={handleRenamePath}
-            onMovePath={handleMovePath}
-            onDeletePath={handleDeletePath}
-            onSwitch={(folderPath) => {
-              flushPage()
-              void workspace.switchWorkspace(folderPath).catch(reportError)
-            }}
-            onOpen={openWorkspaceFolder}
-            onCreate={(name) => {
-              flushPage()
-              void workspace.createWorkspace(name).catch(reportError)
-            }}
-            onRename={(folderPath, name) => {
-              flushPage()
-              void workspace.renameWorkspace(folderPath, name).catch(reportError)
-            }}
-            onForget={(folderPath) => {
-              flushPage()
-              void workspace.forgetWorkspace(folderPath).catch(reportError)
-            }}
-            settingsOpen={screen === 'settings'}
-            settingsSection={settingsSection}
-            stats={writingStats}
-            onOpenStats={openStats}
-            onOpenSettings={openSettings}
-            onBack={() => setScreen('editor')}
-            onSelectSettings={(section) => {
-              setSettingsSection(section)
-              setScreen('settings')
-            }}
-            onCollapse={() => setSidebarCollapsed(true)}
-            focusPath={focusRenamePath}
-            onFocusHandled={() => setFocusRenamePath(null)}
-            focusSearchSignal={focusSearchSignal}
-          />
-          <div className="resize-handle" {...sidebarResize.separatorProps} aria-label="调整侧栏宽度" />
-        </>
+      {active && (
+        <div
+          className={sidebarVisible ? 'sidebar-slot is-open' : 'sidebar-slot'}
+          style={{ '--sidebar-slot-width': `${sidebarSlotWidth}px` } as CSSProperties}
+        >
+          <div className="sidebar-slot-inner">
+            {sidebarPresence.visible && (
+              <>
+                <Sidebar
+                  workspaces={workspace.state?.workspaces ?? []}
+                  active={active}
+                  tree={workspace.tree}
+                  activePath={activePath}
+                  width={sidebarResize.width}
+                  onSelect={handleSelect}
+                  onCreateFile={handleCreateFile}
+                  onCreateFolder={handleCreateFolder}
+                  onRenamePath={handleRenamePath}
+                  onMovePath={handleMovePath}
+                  onDeletePath={handleDeletePath}
+                  onSwitch={(folderPath) => {
+                    flushPage()
+                    void workspace.switchWorkspace(folderPath).catch(reportError)
+                  }}
+                  onOpen={openWorkspaceFolder}
+                  onCreate={(name) => {
+                    flushPage()
+                    void workspace.createWorkspace(name).catch(reportError)
+                  }}
+                  onRename={(folderPath, name) => {
+                    flushPage()
+                    void workspace.renameWorkspace(folderPath, name).catch(reportError)
+                  }}
+                  onForget={(folderPath) => {
+                    flushPage()
+                    void workspace.forgetWorkspace(folderPath).catch(reportError)
+                  }}
+                  settingsOpen={screen === 'settings'}
+                  settingsSection={settingsSection}
+                  stats={writingStats}
+                  onOpenStats={openStats}
+                  onOpenSettings={openSettings}
+                  onBack={() => setScreen('editor')}
+                  onSelectSettings={(section) => {
+                    setSettingsSection(section)
+                    setScreen('settings')
+                  }}
+                  onCollapse={() => setSidebarCollapsed(true)}
+                  focusPath={focusRenamePath}
+                  onFocusHandled={() => setFocusRenamePath(null)}
+                  focusSearchSignal={focusSearchSignal}
+                />
+                <div className="resize-handle" {...sidebarResize.separatorProps} aria-label="调整侧栏宽度" />
+              </>
+            )}
+          </div>
+        </div>
       )}
 
       <div className={sidebarVisible ? 'main-column' : 'main-column is-flush'}>
@@ -919,19 +949,29 @@ export default function App() {
             )}
           </div>
           {mode === 'agent' && (
-            <>
-              {agentOpen && screen === 'editor' && (
-                <div className="resize-handle" {...agentResize.separatorProps} aria-label="调整 Agent 面板宽度" />
-              )}
-              <AgentPanel
-                hidden={!agentOpen || screen !== 'editor'}
-                width={agentResize.width}
-                filePath={activePath}
-                promptRequest={agentPromptRequest}
-                onPromptRequestHandled={() => setAgentPromptRequest(null)}
-                onClose={() => setAgentOpen(false)}
-              />
-            </>
+            <div
+              className={agentVisible ? 'agent-slot is-open' : 'agent-slot'}
+              style={{ '--agent-slot-width': `${agentSlotWidth}px` } as CSSProperties}
+            >
+              <div className="agent-slot-inner">
+                {agentPresence.visible && (
+                  <>
+                    <div
+                      className="resize-handle"
+                      {...agentResize.separatorProps}
+                      aria-label="调整 Agent 面板宽度"
+                    />
+                    <AgentPanel
+                      width={agentResize.width}
+                      filePath={activePath}
+                      promptRequest={agentPromptRequest}
+                      onPromptRequestHandled={() => setAgentPromptRequest(null)}
+                      onClose={() => setAgentOpen(false)}
+                    />
+                  </>
+                )}
+              </div>
+            </div>
           )}
         </div>
       </div>
@@ -944,7 +984,7 @@ export default function App() {
         commands={commands}
         onSelect={handleSelect}
       />
-      {imageManagerOpen && <ImageManagerDialog onClose={() => setImageManagerOpen(false)} />}
+      <ImageManagerDialog open={imageManagerOpen} onClose={() => setImageManagerOpen(false)} />
     </div>
   )
 }

@@ -7,7 +7,12 @@
   padding: 24px;
   background: var(--scrim);
   backdrop-filter: blur(5px);
-  animation: fade-in 0.15s ease both;
+  animation: fade-in var(--motion-enter) var(--ease-out) both;
+}
+
+.confirm-layer[data-state='closing'] {
+  pointer-events: none;
+  animation: fade-out var(--motion-exit) var(--ease-out) both;
 }
 
 .confirm-dialog {
@@ -17,7 +22,11 @@
   border-radius: var(--radius-xl);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-lg);
-  animation: scale-in 0.2s var(--ease-spring) both;
+  animation: scale-in var(--motion-enter) var(--ease-spring) both;
+}
+
+.confirm-layer[data-state='closing'] .confirm-dialog {
+  animation: scale-out var(--motion-exit) var(--ease-out) both;
 }
 
 .confirm-dialog h2 {
@@ -57,7 +66,8 @@
   transition:
     background var(--motion-fast),
     border-color var(--motion-fast),
-    transform var(--motion-fast);
+    transform var(--motion-fast),
+    scale var(--motion-press) var(--ease-press);
 }
 
 .confirm-cancel {
@@ -84,4 +94,5 @@
 .confirm-cancel:active,
 .confirm-danger:active {
   transform: translateY(1px);
+  scale: 0.97;
 }

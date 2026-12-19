@@ -39,7 +39,8 @@
   line-height: 1;
   transition:
     background var(--motion-fast),
-    color var(--motion-fast);
+    color var(--motion-fast),
+    scale var(--motion-press) var(--ease-press);
 }
 
 .format-text,
@@ -78,6 +79,13 @@
 .format-icon.is-on {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.format-text:active,
+.format-icon:active,
+.format-option:active,
+.format-agent:active {
+  scale: 0.96;
 }
 
 .save-hint {
@@ -246,7 +254,12 @@
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-md);
-  animation: scale-in 0.14s var(--ease-spring) both;
+  animation: scale-in var(--motion-fast) var(--ease-spring) both;
+}
+
+.format-popover[data-state='closing'] {
+  pointer-events: none;
+  animation: scale-out var(--motion-exit) var(--ease-out) both;
 }
 
 .format-option {

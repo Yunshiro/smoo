@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   FolderOpen,
@@ -9,11 +9,13 @@ import {
   X,
 } from 'lucide-react'
 import type { ImageAsset, ImageAssetScan } from '../../../electron/types'
+import { usePresence } from '../../hooks/usePresence'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useToast } from '../Toast/Toast'
 import './ImageManagerDialog.css'
 
 type Props = {
+  open: boolean
   onClose: () => void
 }
 
@@ -39,8 +41,9 @@ function formatDate(timestamp: number) {
   }
 }
 
-export function ImageManagerDialog({ onClose }: Props) {
+export function ImageManagerDialog({ open, onClose }: Props) {
   const { notify } = useToast()
+  const presence = usePresence(open, 120)
   const [scan, setScan] = useState<ImageAssetScan | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -73,11 +76,20 @@ export function ImageManagerDialog({ onClose }: Props) {
     }
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!open) return
+    setScan(null)
+    setError(null)
+    setFilter('all')
+    setSelected(new Set())
+    setConfirming(false)
+    setPreview(null)
+    setLoading(true)
     void runScan()
-  }, [runScan])
+  }, [open, runScan])
 
   useEffect(() => {
+    if (!open) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || confirming || preview) return
       event.preventDefault()
@@ -86,7 +98,7 @@ export function ImageManagerDialog({ onClose }: Props) {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [confirming, onClose, preview])
+  }, [confirming, onClose, open, preview])
 
   const images = scan?.images ?? []
   const unused = useMemo(() => images.filter((image) => image.references.length === 0), [images])
@@ -142,8 +154,16 @@ export function ImageManagerDialog({ onClose }: Props) {
     }
   }
 
+  if (!presence.visible) return null
+
   const dialog = (
-    <div className="image-manager-layer" role="dialog" aria-modal="true" aria-label="图片资源">
+    <div
+      className="image-manager-layer"
+      data-state={presence.state}
+      role="dialog"
+      aria-modal="true"
+      aria-label="图片资源"
+    >
       <div className="image-manager">
         <header className="image-manager-head">
           <div className="image-manager-heading">
@@ -328,17 +348,16 @@ export function ImageManagerDialog({ onClose }: Props) {
         </footer>
       </div>
 
-      {confirming && (
-        <ConfirmDialog
-          title="将未引用图片移入回收站？"
-          message={`${selectedUnused.length} 张图片（${formatBytes(selectedBytes)}）将移入回收站；仍被引用的会自动跳过。`}
-          confirmLabel={deleting ? '正在清理…' : '移入回收站'}
-          onConfirm={() => void trashSelected()}
-          onCancel={() => {
-            if (!deleting) setConfirming(false)
-          }}
-        />
-      )}
+      <ConfirmDialog
+        open={confirming}
+        title="将未引用图片移入回收站？"
+        message={`${selectedUnused.length} 张图片（${formatBytes(selectedBytes)}）将移入回收站；仍被引用的会自动跳过。`}
+        confirmLabel={deleting ? '正在清理…' : '移入回收站'}
+        onConfirm={() => void trashSelected()}
+        onCancel={() => {
+          if (!deleting) setConfirming(false)
+        }}
+      />
 
       {preview && (
         <div className="image-manager-preview" onMouseDown={() => setPreview(null)}>

@@ -6,7 +6,6 @@
   height: 100%;
   min-width: 220px;
   box-shadow: var(--shadow-rim);
-  animation: fade-in 0.2s ease both;
 }
 
 .sidebar-top {
@@ -108,6 +107,14 @@
   border-radius: 5px;
   background: transparent;
   color: var(--text-tertiary);
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast),
+    scale var(--motion-press) var(--ease-press);
+}
+
+.search-clear:active {
+  scale: 0.9;
 }
 
 .search-clear:hover {
@@ -164,12 +171,17 @@
   color: var(--text-tertiary);
   transition:
     background var(--motion-fast),
-    color var(--motion-fast);
+    color var(--motion-fast),
+    scale var(--motion-press) var(--ease-press);
 }
 
 .tool-icon:hover:not(:disabled) {
   background: var(--bg-sidebar-hover);
   color: var(--text-primary);
+}
+
+.tool-icon:active:not(:disabled) {
+  scale: 0.92;
 }
 
 .tool-icon:disabled {
@@ -246,12 +258,17 @@
   text-align: left;
   transition:
     background var(--motion-fast),
-    border-color var(--motion-fast);
+    border-color var(--motion-fast),
+    scale var(--motion-press) var(--ease-press);
 }
 
 .writing-card:hover {
   background: var(--bg-hover);
   border-color: var(--border-strong);
+}
+
+.writing-card:active {
+  scale: 0.995;
 }
 
 .writing-card-head {
@@ -315,6 +332,10 @@
 .dock-item.is-active {
   background: var(--bg-hover);
   color: var(--text-primary);
+}
+
+.dock-item:active {
+  background: color-mix(in srgb, var(--bg-hover) 65%, var(--border-subtle));
 }
 
 .dock-kbd {

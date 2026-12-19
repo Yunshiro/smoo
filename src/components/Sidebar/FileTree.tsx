@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom'
 import type { TreeNode } from '../../types/tree'
 import { titleFromFileName } from '../../lib/pageTitle'
 import { fuzzyMatch } from '../../lib/tree'
+import { usePresence } from '../../hooks/usePresence'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useToast } from '../Toast/Toast'
 import './FileTree.css'
@@ -186,6 +187,10 @@ export function FileTree(props: Props) {
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null)
   const [draggingPath, setDraggingPath] = useState<string | null>(null)
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null)
+  const menuPresence = usePresence(menu !== null, 110)
+  const lastMenuRef = useRef<MenuState | null>(null)
+  if (menu) lastMenuRef.current = menu
+  const shownMenu = menu ?? lastMenuRef.current
 
   const revealInFileManager = (targetPath: string) => {
     void window.smoo.revealInFolder(targetPath).catch((error: unknown) => {
@@ -285,9 +290,10 @@ export function FileTree(props: Props) {
           <FileTreeLevel nodes={props.nodes} depth={0} handlers={handlers} />
         )}
       </div>
-      {menu && (
+      {menuPresence.visible && shownMenu && (
         <TreeMenu
-          menu={menu}
+          menu={shownMenu}
+          closing={menuPresence.state === 'closing'}
           onClose={() => setMenu(null)}
           onCreateFile={props.onCreateFile}
           onCreateFolder={props.onCreateFolder}
@@ -296,22 +302,22 @@ export function FileTree(props: Props) {
           onStartRename={setRenamingPath}
         />
       )}
-      {pendingDelete && (
-        <ConfirmDialog
-          title={`删除「${pendingDelete.name}」`}
-          message={
-            pendingDelete.kind === 'directory'
-              ? '将永久删除该文件夹及其内容。'
-              : '将永久删除该页面。'
-          }
-          confirmLabel="删除"
-          onCancel={() => setPendingDelete(null)}
-          onConfirm={() => {
-            props.onDelete(pendingDelete.path, pendingDelete.name)
-            setPendingDelete(null)
-          }}
-        />
-      )}
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={`删除「${pendingDelete?.name ?? ''}」`}
+        message={
+          pendingDelete?.kind === 'directory'
+            ? '将永久删除该文件夹及其内容。'
+            : '将永久删除该页面。'
+        }
+        confirmLabel="删除"
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return
+          props.onDelete(pendingDelete.path, pendingDelete.name)
+          setPendingDelete(null)
+        }}
+      />
     </>
   )
 }
@@ -336,6 +342,7 @@ function FileTreeLevel({
 
 function TreeMenu({
   menu,
+  closing,
   onClose,
   onCreateFile,
   onCreateFolder,
@@ -344,6 +351,7 @@ function TreeMenu({
   onStartRename,
 }: {
   menu: MenuState
+  closing?: boolean
   onClose: () => void
   onCreateFile: (parentDir: string) => void
   onCreateFolder: (parentDir: string) => void
@@ -391,6 +399,7 @@ function TreeMenu({
     <div
       ref={menuRef}
       className="tree-menu"
+      data-state={closing ? 'closing' : 'open'}
       style={{ top: position.top, left: position.left }}
       onMouseDown={(event) => event.stopPropagation()}
     >

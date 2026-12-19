@@ -22,6 +22,10 @@
   background: var(--bg-hover);
 }
 
+.workspace-trigger:active {
+  background: color-mix(in srgb, var(--bg-hover) 70%, var(--border-subtle));
+}
+
 .workspace-mark {
   flex-shrink: 0;
   display: grid;
@@ -72,7 +76,12 @@
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-lg);
-  animation: scale-in 0.16s var(--ease-spring) both;
+  animation: scale-in var(--motion-enter) var(--ease-spring) both;
+}
+
+.workspace-popover[data-state='closing'] {
+  pointer-events: none;
+  animation: scale-out var(--motion-exit) var(--ease-out) both;
 }
 
 .menu-label {
@@ -150,7 +159,8 @@
   transition:
     background var(--motion-fast),
     color var(--motion-fast),
-    opacity var(--motion-fast);
+    opacity var(--motion-fast),
+    scale var(--motion-press) var(--ease-press);
 }
 
 .row-remove:hover {
@@ -228,6 +238,11 @@
   align-items: center;
   justify-content: center;
   white-space: nowrap;
+  transition: scale var(--motion-press) var(--ease-press);
+}
+
+.text-action:active {
+  scale: 0.96;
 }
 
 .menu-split {

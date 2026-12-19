@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, CornerDownLeft, FileText, Search } from 'lucide-react'
 import type { SearchHit } from '../../../electron/types'
 import { fuzzyMatch, type FlatFile } from '../../lib/tree'
+import { usePresence } from '../../hooks/usePresence'
 import './CommandPalette.css'
 
 export type PaletteCommand = {
@@ -97,8 +98,15 @@ export function CommandPalette({ open, onClose, files, recentPaths, commands, on
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const activeRef = useRef<HTMLButtonElement>(null)
+  const presence = usePresence(open, 110)
 
   const fileByPath = useMemo(() => new Map(files.map((file) => [file.path, file])), [files])
+
+  useLayoutEffect(() => {
+    if (open) return
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active.closest('.palette-layer')) active.blur()
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -245,7 +253,7 @@ export function CommandPalette({ open, onClose, files, recentPaths, commands, on
     return () => window.removeEventListener('keydown', onKey, true)
   }, [open, onClose])
 
-  if (!open) return null
+  if (!presence.visible) return null
 
   const activate = (item: PaletteItem | undefined) => {
     if (!item) return
@@ -361,7 +369,7 @@ export function CommandPalette({ open, onClose, files, recentPaths, commands, on
   })
 
   return (
-    <div className="palette-layer" onMouseDown={onClose}>
+    <div className="palette-layer" data-state={presence.state} onMouseDown={onClose}>
       <div
         className="palette"
         role="dialog"

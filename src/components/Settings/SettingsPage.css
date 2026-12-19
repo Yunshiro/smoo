@@ -4,7 +4,11 @@
   margin: 0;
   padding: 44px 32px 96px;
   align-self: flex-start;
-  animation: fade-up var(--motion-base) var(--ease-spring) both;
+  animation: fade-up var(--motion-enter) var(--ease-spring) both;
+}
+
+.settings-content {
+  animation: view-in var(--motion-view) var(--ease-out) both;
 }
 
 .settings-header {
@@ -127,6 +131,10 @@
   box-shadow: var(--shadow-sm);
 }
 
+.mode-card:active {
+  transform: translateY(0) scale(0.995);
+}
+
 .mode-card.is-active {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent-soft) 55%, var(--bg-canvas));
@@ -201,6 +209,10 @@
   background: var(--bg-hover);
   transform: translateY(-1px);
   box-shadow: var(--shadow-sm);
+}
+
+.theme-option:active {
+  transform: translateY(0) scale(0.995);
 }
 
 .theme-option.is-active {
@@ -569,7 +581,8 @@
     background var(--motion-fast),
     border-color var(--motion-fast),
     color var(--motion-fast),
-    transform var(--motion-fast);
+    transform var(--motion-press) var(--ease-press),
+    scale var(--motion-press) var(--ease-press);
 }
 
 .cli-remove:hover:not(:disabled) {
@@ -580,6 +593,7 @@
 
 .cli-remove:active:not(:disabled) {
   transform: translateY(1px);
+  scale: 0.97;
 }
 
 .cli-remove:disabled {

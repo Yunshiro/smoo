@@ -22,7 +22,7 @@
   background: var(--bg-elevated);
   color: var(--ink-primary);
   box-shadow: var(--shadow-lg);
-  animation: toast-in 0.22s var(--ease-spring) both;
+  animation: toast-in var(--motion-enter) var(--ease-spring) both;
 }
 
 .toast-icon {

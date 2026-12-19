@@ -118,7 +118,18 @@ kbd {
 @keyframes fade-up {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
@@ -135,10 +146,19 @@ kbd {
   }
 }
 
+@keyframes fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes scale-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.975);
+    transform: translateY(-4px) scale(0.985);
   }
   to {
     opacity: 1;
@@ -146,7 +166,40 @@ kbd {
   }
 }
 
+@keyframes scale-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.985);
+  }
+}
+
 @keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes panel-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes panel-in-right {
   from {
     opacity: 0;
     transform: translateX(10px);
@@ -208,6 +261,119 @@ body.is-resizing * {
   cursor: col-resize !important;
 }
 
+/* Tactile press feedback for small controls that do not define their own active state. */
+:where(
+  .btn-primary,
+  .btn-ghost,
+  .btn-secondary,
+  .confirm-cancel,
+  .confirm-danger,
+  .sidebar-expand,
+  .theme-toggle,
+  .update-toggle,
+  .quick-open-trigger,
+  .tool-icon,
+  .search-clear,
+  .row-remove,
+  .tree-more,
+  .find-icon,
+  .find-option,
+  .find-text-button,
+  .find-expand,
+  .format-text,
+  .format-icon,
+  .format-option,
+  .format-agent,
+  .agent-icon,
+  .agent-key-link,
+  .agent-chip,
+  .agent-send,
+  .agent-key-actions button,
+  .agent-terminate,
+  .integration-btn,
+  .integration-icon-btn,
+  .update-btn,
+  .image-manager-secondary,
+  .image-manager-icon,
+  .image-manager-link,
+  .image-manager-row-delete,
+  .lightbox-icon,
+  .outline-head-button
+):where(:active:not(:disabled)) {
+  scale: 0.97;
+}
+
+/* Wide rows and cards use a subtler press contrast instead of shrinking their text. */
+:where(
+  .workspace-trigger,
+  .workspace-row,
+  .menu-action,
+  .dock-item,
+  .tree-label,
+  .tree-menu button,
+  .palette-item
+):where(:active:not(:disabled)) {
+  background: var(--bg-hover);
+}
+
+:where(.mode-card, .theme-option):where(:active:not(:disabled)) {
+  transform: translateY(0) scale(0.995);
+}
+
+@keyframes toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0.01ms;
+    --motion-base: 0.01ms;
+    --motion-slow: 0.01ms;
+    --motion-press: 0.01ms;
+    --motion-hover: 0.01ms;
+    --motion-enter: 0.01ms;
+    --motion-exit: 0.01ms;
+    --motion-view: 0.01ms;
+    --motion-panel: 0.01ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  button:active,
+  .mode-card:active,
+  .theme-option:active {
+    scale: 1 !important;
+  }
+
+  .mode-card:active,
+  .theme-option:active,
+  .btn-primary:active,
+  .btn-ghost:active,
+  .btn-secondary:active,
+  .confirm-cancel:active,
+  .confirm-danger:active,
+  .cli-remove:active,
+  .agent-chip:active,
+  .agent-send:active {
+    transform: none !important;
+  }
+}
+
 /* Windows / Linux title bar overlay leaves room for the native window controls */
 html[data-platform='win32'] .topbar,
 html[data-platform='linux'] .topbar {
@@ -234,7 +400,8 @@ html[data-platform='darwin'] .sidebar-top {
   font-weight: 500;
   transition:
     background var(--motion-fast) var(--ease-spring),
-    transform var(--motion-fast) var(--ease-spring),
+    transform var(--motion-press) var(--ease-press),
+    scale var(--motion-press) var(--ease-press),
     box-shadow var(--motion-fast) var(--ease-spring);
 }
 
@@ -249,6 +416,7 @@ html[data-platform='darwin'] .sidebar-top {
 
 .btn-primary:active:not(:disabled) {
   transform: translateY(1px);
+  scale: 0.97;
 }
 
 .btn-secondary {
@@ -264,7 +432,8 @@ html[data-platform='darwin'] .sidebar-top {
   transition:
     background var(--motion-fast) var(--ease-spring),
     border-color var(--motion-fast),
-    transform var(--motion-fast);
+    transform var(--motion-press) var(--ease-press),
+    scale var(--motion-press) var(--ease-press);
 }
 
 [data-appearance='dark'] .btn-secondary {
@@ -278,6 +447,7 @@ html[data-platform='darwin'] .sidebar-top {
 
 .btn-secondary:active {
   transform: translateY(1px);
+  scale: 0.97;
 }
 
 .status-dot {

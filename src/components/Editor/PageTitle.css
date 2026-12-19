@@ -55,6 +55,10 @@
   white-space: nowrap;
 }
 
+.page-content {
+  animation: view-in var(--motion-view) var(--ease-out) both;
+}
+
 .page-loading {
   color: var(--text-tertiary);
 }

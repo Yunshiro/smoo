@@ -6,7 +6,7 @@
   flex-direction: column;
   background: color-mix(in srgb, var(--bg-app) 94%, transparent);
   backdrop-filter: blur(18px);
-  animation: fade-in 0.16s var(--ease-out) both;
+  animation: fade-in var(--motion-enter) var(--ease-out) both;
 }
 
 .image-lightbox-head {
@@ -217,7 +217,7 @@
   padding: 24px;
   background: color-mix(in srgb, var(--scrim) 92%, transparent);
   backdrop-filter: blur(6px);
-  animation: fade-in 0.16s var(--ease-out) both;
+  animation: fade-in var(--motion-enter) var(--ease-out) both;
 }
 
 .image-annotator {

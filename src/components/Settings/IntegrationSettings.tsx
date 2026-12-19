@@ -492,15 +492,16 @@ function McpClientSection() {
         </div>
       </div>
 
-      {pendingRemove && (
-        <ConfirmDialog
-          title={`移除 MCP 服务器「${pendingRemove.name}」？`}
-          message="这会从当前工作区的 .smoo/mcp.json 中删除该服务器配置，下次连接时不再启动它。"
-          confirmLabel="移除"
-          onCancel={() => setPendingRemove(null)}
-          onConfirm={() => void removeServer(pendingRemove.id)}
-        />
-      )}
+      <ConfirmDialog
+        open={pendingRemove !== null}
+        title={`移除 MCP 服务器「${pendingRemove?.name ?? ''}」？`}
+        message="这会从当前工作区的 .smoo/mcp.json 中删除该服务器配置，下次连接时不再启动它。"
+        confirmLabel="移除"
+        onCancel={() => setPendingRemove(null)}
+        onConfirm={() => {
+          if (pendingRemove) void removeServer(pendingRemove.id)
+        }}
+      />
     </section>
   )
 }

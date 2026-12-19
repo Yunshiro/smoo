@@ -18,6 +18,7 @@ import {
 import type { CursorPosition } from '../../lib/cursorPosition'
 import { modShortcutLabel } from '../../lib/platform'
 import { textStyles, type FormatAction, type FormatState } from './format'
+import { usePresence } from '../../hooks/usePresence'
 import './FormatBar.css'
 
 export type SaveState = 'saved' | 'saving' | 'error'
@@ -51,6 +52,7 @@ export function FormatBar({
 }: Props) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
+  const popoverPresence = usePresence(open, 110)
   const current = textStyles.find((item) => item.id === state.text) ?? textStyles[0]
 
   useEffect(() => {
@@ -102,8 +104,8 @@ export function FormatBar({
           {current.label}
           <ChevronDown size={13} strokeWidth={1.75} />
         </button>
-        {open && (
-          <div className="format-popover" role="listbox">
+        {popoverPresence.visible && (
+          <div className="format-popover" data-state={popoverPresence.state} role="listbox">
             {textStyles.map((item) => (
               <button
                 key={item.id}

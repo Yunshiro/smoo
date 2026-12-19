@@ -19,9 +19,17 @@
 
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --motion-fast: 0.16s;
-  --motion-base: 0.24s;
-  --motion-slow: 0.36s;
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
+  /* Interaction motion keeps a strict budget across all themes. */
+  --motion-fast: 0.12s;
+  --motion-base: 0.2s;
+  --motion-slow: 0.32s;
+  --motion-press: 0.09s;
+  --motion-hover: 0.12s;
+  --motion-enter: 0.18s;
+  --motion-exit: 0.11s;
+  --motion-view: 0.14s;
+  --motion-panel: 0.2s;
 }
 
 /* DESIGN-LIGHT.md — Vercel Geist Light, strictly monochrome.
@@ -192,8 +200,6 @@
   --radius-lg: 8px;
   --radius-xl: 10px;
   --ease-spring: cubic-bezier(0.33, 1, 0.32, 1);
-  --motion-fast: 0.22s;
-  --motion-base: 0.32s;
 
   --canvas-atmosphere:
     radial-gradient(900px 420px at 18% -120px, rgba(196, 154, 58, 0.18), transparent 70%),

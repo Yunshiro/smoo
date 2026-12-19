@@ -5,6 +5,82 @@
   background: var(--bg-app);
 }
 
+/* Collapsible side slots keep their inner width fixed so the content is
+   clipped during the push/pull transition instead of reflowing every frame. */
+.sidebar-slot,
+.agent-slot {
+  flex: 0 0 auto;
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  width: 0;
+  transition: width var(--motion-panel) var(--ease-spring);
+}
+
+.sidebar-slot {
+  height: 100%;
+}
+
+.agent-slot {
+  align-self: stretch;
+}
+
+.sidebar-slot.is-open {
+  width: var(--sidebar-slot-width);
+}
+
+.agent-slot.is-open {
+  width: var(--agent-slot-width);
+}
+
+.sidebar-slot-inner,
+.agent-slot-inner {
+  flex: 0 0 auto;
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity var(--motion-panel) var(--ease-spring),
+    transform var(--motion-panel) var(--ease-spring);
+}
+
+.sidebar-slot-inner {
+  width: var(--sidebar-slot-width);
+}
+
+.agent-slot-inner {
+  width: var(--agent-slot-width);
+  height: auto;
+  align-self: stretch;
+}
+
+.sidebar-slot.is-open .sidebar-slot-inner {
+  animation: panel-in-left var(--motion-panel) var(--ease-spring);
+}
+
+.agent-slot.is-open .agent-slot-inner {
+  animation: panel-in-right var(--motion-panel) var(--ease-spring);
+}
+
+.sidebar-slot:not(.is-open) .sidebar-slot-inner {
+  opacity: 0;
+  transform: translateX(-10px);
+  pointer-events: none;
+}
+
+.agent-slot:not(.is-open) .agent-slot-inner {
+  opacity: 0;
+  transform: translateX(10px);
+  pointer-events: none;
+}
+
+body.is-resizing .sidebar-slot,
+body.is-resizing .agent-slot {
+  transition: none;
+}
+
 .main-column {
   flex: 1;
   min-width: 0;
@@ -90,7 +166,7 @@ body.is-resizing .resize-handle::after {
   gap: 8px;
   padding: 48px 24px 72px;
   color: var(--text-secondary);
-  animation: fade-up 0.24s var(--ease-spring) both;
+  animation: fade-up var(--motion-enter) var(--ease-spring) both;
 }
 
 .empty-state-mark {
@@ -168,7 +244,8 @@ body.is-resizing .resize-handle::after {
   transition:
     background var(--motion-fast) var(--ease-spring),
     border-color var(--motion-fast),
-    transform var(--motion-fast);
+    transform var(--motion-press) var(--ease-press),
+    scale var(--motion-press) var(--ease-press);
 }
 
 [data-appearance='dark'] .btn-ghost {
@@ -182,6 +259,7 @@ body.is-resizing .resize-handle::after {
 
 .btn-ghost:active {
   transform: translateY(1px);
+  scale: 0.97;
 }
 
 .btn-primary kbd {

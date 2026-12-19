@@ -201,7 +201,12 @@
     background var(--motion-fast),
     border-color var(--motion-fast),
     color var(--motion-fast),
-    opacity var(--motion-fast);
+    opacity var(--motion-fast),
+    scale var(--motion-press) var(--ease-press);
+}
+
+.update-btn:active:not(:disabled) {
+  scale: 0.96;
 }
 
 [data-appearance='dark'] .update-btn {

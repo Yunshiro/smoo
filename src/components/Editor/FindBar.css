@@ -14,7 +14,7 @@
   backdrop-filter: blur(14px);
   font-family: var(--font-ui);
   color: var(--ink-primary);
-  animation: fade-up 0.14s var(--ease-out) both;
+  animation: fade-up var(--motion-fast) var(--ease-out) both;
 }
 
 .find-row {
@@ -88,7 +88,8 @@
   cursor: pointer;
   transition:
     background var(--motion-fast),
-    color var(--motion-fast);
+    color var(--motion-fast),
+    scale var(--motion-press) var(--ease-press);
 }
 
 .find-icon {
@@ -104,6 +105,13 @@
 .find-expand:hover {
   background: var(--bg-hover);
   color: var(--ink-primary);
+}
+
+.find-icon:active:not(:disabled),
+.find-option:active,
+.find-text-button:active:not(:disabled),
+.find-expand:active {
+  scale: 0.94;
 }
 
 .find-icon:disabled,
@@ -262,7 +270,7 @@
   backdrop-filter: blur(14px);
   color: var(--ink-primary);
   font-family: var(--font-ui);
-  animation: fade-up 0.16s var(--ease-out) both;
+  animation: fade-up var(--motion-fast) var(--ease-out) both;
   overflow: hidden;
 }
 
