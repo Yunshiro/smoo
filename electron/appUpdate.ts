@@ -1,6 +1,8 @@
 import { app, net, shell } from 'electron'
-import { createWriteStream, existsSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { constants, createWriteStream, existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
@@ -51,6 +53,88 @@ let state: UpdateState = {
 let notifyRenderer: (next: UpdateState) => void = () => {}
 let activeDownload: AbortController | null = null
 let preferWebFallback = false
+let quittingForInstall = false
+
+const macUpdateScript = [
+  '#!/bin/sh',
+  'PID="$1"',
+  'DMG="$2"',
+  'TARGET="$3"',
+  'SCRIPT_DIR="$(dirname "$0")"',
+  'MOUNT="$(mktemp -d "${TMPDIR:-/tmp}/smoo-update.XXXXXX")" || exit 1',
+  'STAGE=""',
+  'BACKUP=""',
+  'cleanup() {',
+  '  if [ -n "$MOUNT" ]; then hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1; rmdir "$MOUNT" >/dev/null 2>&1; fi',
+  '  if [ -n "$STAGE" ]; then rm -rf "$STAGE" >/dev/null 2>&1; fi',
+  '  rm -f "$0" >/dev/null 2>&1',
+  '  rmdir "$SCRIPT_DIR" >/dev/null 2>&1',
+  '}',
+  'trap cleanup EXIT INT TERM HUP',
+  'n=0',
+  'while kill -0 "$PID" 2>/dev/null; do',
+  '  sleep 0.2',
+  '  n=$((n + 1))',
+  '  [ "$n" -ge 100 ] && exit 1',
+  'done',
+  'sleep 0.4',
+  'if ! hdiutil attach -nobrowse -noautoopen -readonly -mountpoint "$MOUNT" "$DMG" >/dev/null 2>&1; then exit 1; fi',
+  'APP="$(find "$MOUNT" -maxdepth 1 -type d -name "*.app" -print -quit)"',
+  '[ -n "$APP" ] || exit 1',
+  'PARENT="$(dirname "$TARGET")"',
+  'STAGE="$PARENT/.smoo-update-$$.app"',
+  'BACKUP="$PARENT/.smoo-update-backup-$$.app"',
+  'rm -rf "$STAGE" "$BACKUP" >/dev/null 2>&1',
+  'if ! ditto "$APP" "$STAGE"; then exit 1; fi',
+  'if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then',
+  '  mv "$TARGET" "$BACKUP" || exit 1',
+  'fi',
+  'if ! mv "$STAGE" "$TARGET"; then',
+  '  [ -e "$BACKUP" ] && mv "$BACKUP" "$TARGET" >/dev/null 2>&1',
+  '  exit 1',
+  'fi',
+  'STAGE=""',
+  'rm -rf "$BACKUP" >/dev/null 2>&1',
+  'xattr -dr com.apple.quarantine "$TARGET" >/dev/null 2>&1',
+  'open "$TARGET"',
+].join('\n')
+
+const linuxUpdateScript = [
+  '#!/bin/sh',
+  'PID="$1"',
+  'SOURCE="$2"',
+  'TARGET="$3"',
+  'SCRIPT_DIR="$(dirname "$0")"',
+  'TEMP=""',
+  'BACKUP=""',
+  'cleanup() {',
+  '  if [ -n "$TEMP" ]; then rm -f "$TEMP" >/dev/null 2>&1; fi',
+  '  rm -f "$0" >/dev/null 2>&1',
+  '  rmdir "$SCRIPT_DIR" >/dev/null 2>&1',
+  '}',
+  'trap cleanup EXIT INT TERM HUP',
+  'n=0',
+  'while kill -0 "$PID" 2>/dev/null; do',
+  '  sleep 0.2',
+  '  n=$((n + 1))',
+  '  [ "$n" -ge 100 ] && exit 1',
+  'done',
+  'sleep 0.3',
+  'PARENT="$(dirname "$TARGET")"',
+  'TEMP="$PARENT/.smoo-update-$$"',
+  'BACKUP="$PARENT/.smoo-update-backup-$$"',
+  'rm -f "$TEMP" "$BACKUP" >/dev/null 2>&1',
+  'cp "$SOURCE" "$TEMP" || exit 1',
+  'chmod +x "$TEMP" || exit 1',
+  'if [ -e "$TARGET" ]; then mv "$TARGET" "$BACKUP" || exit 1; fi',
+  'if ! mv "$TEMP" "$TARGET"; then',
+  '  [ -e "$BACKUP" ] && mv "$BACKUP" "$TARGET" >/dev/null 2>&1',
+  '  exit 1',
+  'fi',
+  'TEMP=""',
+  'rm -f "$BACKUP" >/dev/null 2>&1',
+  '(nohup "$TARGET" >/dev/null 2>&1 &)',
+].join('\n')
 
 export function configureAppUpdater(onState: (next: UpdateState) => void) {
   notifyRenderer = onState
@@ -305,7 +389,7 @@ function errorMessage(error: unknown, fallback: string) {
 }
 
 export async function checkForUpdates(): Promise<UpdateState> {
-  if (state.phase === 'downloading') return getUpdateState()
+  if (state.phase === 'downloading' || state.phase === 'installing') return getUpdateState()
   publish({ phase: 'checking', error: null, progress: null })
   try {
     let releases: GitHubRelease[] = []
@@ -387,8 +471,108 @@ async function uniqueDownloadPath(dir: string, name: string) {
   return candidate
 }
 
+async function isWritableDirectory(dir: string) {
+  try {
+    const stat = await fs.stat(dir)
+    if (!stat.isDirectory()) return false
+    await fs.access(dir, constants.W_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function spawnDetached(command: string, args: string[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true })
+    } catch {
+      resolve(false)
+      return
+    }
+    child.once('error', () => {
+      if (settled) return
+      settled = true
+      resolve(false)
+    })
+    child.once('spawn', () => {
+      if (settled) return
+      settled = true
+      child.unref()
+      resolve(true)
+    })
+  })
+}
+
+async function runPosixUpdateHelper(scriptContent: string, args: string[]) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'smoo-update-'))
+  const script = path.join(dir, 'install.sh')
+  try {
+    await fs.writeFile(script, scriptContent, { mode: 0o700 })
+    const started = await spawnDetached('/bin/sh', [script, ...args])
+    if (!started) await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+    return started
+  } catch {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+    return false
+  }
+}
+
+async function startMacAutoInstall(filePath: string) {
+  if (!app.isPackaged) return false
+  const target = path.resolve(path.dirname(process.execPath), '../..')
+  if (!target.toLowerCase().endsWith('.app')) return false
+  if (target.startsWith('/Volumes/') || target.includes('/AppTranslocation/')) return false
+  const targetStat = await fs.stat(target).catch(() => null)
+  if (!targetStat || !targetStat.isDirectory()) return false
+  if (!(await isWritableDirectory(path.dirname(target)))) return false
+  if (!existsSync(filePath)) return false
+  return runPosixUpdateHelper(macUpdateScript, [String(process.pid), filePath, target])
+}
+
+async function startLinuxAutoInstall(filePath: string) {
+  if (!app.isPackaged) return false
+  const rawTarget = process.env.APPIMAGE
+  if (!rawTarget) return false
+  const target = path.resolve(rawTarget)
+  if (target === path.resolve(filePath)) return false
+  const targetStat = await fs.stat(target).catch(() => null)
+  if (!targetStat || !targetStat.isFile()) return false
+  if (!(await isWritableDirectory(path.dirname(target)))) return false
+  if (!existsSync(filePath)) return false
+  return runPosixUpdateHelper(linuxUpdateScript, [String(process.pid), filePath, target])
+}
+
+async function startWindowsAutoInstall(filePath: string) {
+  if (!app.isPackaged) return false
+  if (path.extname(filePath).toLowerCase() !== '.exe') return false
+  if (!existsSync(filePath)) return false
+  // electron-builder's NSIS installer supports a silent in-place upgrade and
+  // relaunches the app after installation when --force-run is present.
+  return spawnDetached(filePath, ['--updated', '/S', '--force-run'])
+}
+
+async function tryStartAutoInstall(filePath: string) {
+  try {
+    if (process.platform === 'darwin') return await startMacAutoInstall(filePath)
+    if (process.platform === 'win32') return await startWindowsAutoInstall(filePath)
+    if (process.platform === 'linux') return await startLinuxAutoInstall(filePath)
+  } catch (error) {
+    console.error('[update] auto install failed:', error)
+  }
+  return false
+}
+
+function scheduleQuitForInstall() {
+  if (quittingForInstall) return
+  quittingForInstall = true
+  setTimeout(() => app.quit(), 600)
+}
+
 export async function downloadUpdate(): Promise<UpdateState> {
-  if (state.phase === 'downloading') return getUpdateState()
+  if (state.phase === 'downloading' || state.phase === 'installing') return getUpdateState()
   if (state.phase === 'downloaded' && state.filePath && existsSync(state.filePath)) {
     return getUpdateState()
   }
@@ -471,6 +655,10 @@ export async function downloadUpdate(): Promise<UpdateState> {
       filePath: finalPath,
       error: null,
     })
+    if (await tryStartAutoInstall(finalPath)) {
+      publish({ phase: 'installing', error: null })
+      scheduleQuitForInstall()
+    }
     return getUpdateState()
   } catch (error) {
     if (tempPath) await fs.rm(tempPath, { force: true }).catch(() => {})

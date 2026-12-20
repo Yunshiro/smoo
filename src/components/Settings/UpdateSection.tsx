@@ -98,8 +98,13 @@ export function UpdateSection() {
   const release = state?.release ?? null
   const progress = state?.progress ?? null
   const currentVersion = state?.currentVersion ?? ''
-  const showRelease = Boolean(release) && (phase === 'available' || phase === 'downloading' || phase === 'downloaded')
-  const busy = phase === 'checking' || phase === 'downloading'
+  const showRelease =
+    Boolean(release) &&
+    (phase === 'available' ||
+      phase === 'downloading' ||
+      phase === 'downloaded' ||
+      phase === 'installing')
+  const busy = phase === 'checking' || phase === 'downloading' || phase === 'installing'
   const published = formatDate(release?.publishedAt ?? null)
 
   let title = '应用更新'
@@ -115,10 +120,13 @@ export function UpdateSection() {
     description = release.title && release.title !== release.tag ? release.title : ''
   } else if (phase === 'downloading' && release) {
     title = `正在下载 ${versionLabel(release.version)}`
-    description = ''
+    description = '下载完成后将自动安装并重启应用。'
   } else if (phase === 'downloaded') {
     title = '更新安装包已下载'
-    description = '安装后重启 Smoo。'
+    description = '当前环境无法自动安装，请点击「打开安装程序」完成安装。'
+  } else if (phase === 'installing' && release) {
+    title = `正在安装 ${versionLabel(release.version)}`
+    description = '应用即将自动退出并重新启动。'
   } else if (phase === 'error') {
     title = '检查或下载更新失败'
     description = '请检查网络连接后重试，或打开发布页手动下载安装包。'
@@ -134,6 +142,8 @@ export function UpdateSection() {
           <span className="update-mark" aria-hidden>
             {phase === 'up-to-date' || phase === 'downloaded' ? (
               <Check size={17} strokeWidth={2.1} />
+            ) : phase === 'installing' ? (
+              <RefreshCw size={16} strokeWidth={1.9} className="update-spin" />
             ) : phase === 'error' ? (
               <AlertCircle size={17} strokeWidth={2} />
             ) : phase === 'available' || phase === 'downloading' ? (
@@ -225,7 +235,7 @@ export function UpdateSection() {
               onClick={() => void download()}
             >
               <Download size={13} strokeWidth={1.9} />
-              {phase === 'error' ? '重试下载' : '下载更新'}
+              {phase === 'error' ? '重试下载' : '下载并安装'}
             </button>
           )}
           {phase === 'downloading' && (
@@ -240,13 +250,18 @@ export function UpdateSection() {
               打开安装程序
             </button>
           )}
-          <button type="button" className="update-btn" onClick={() => void openPage()}>
+          <button
+            type="button"
+            className="update-btn"
+            disabled={phase === 'installing'}
+            onClick={() => void openPage()}
+          >
             <ExternalLink size={13} strokeWidth={1.9} />
             打开发布页
           </button>
         </div>
 
-        <p className="update-footnote">只更新应用，不影响工作区数据。</p>
+        <p className="update-footnote">下载完成后会自动安装并重启，只更新应用，不影响工作区数据。</p>
       </div>
     </section>
   )

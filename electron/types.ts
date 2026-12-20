@@ -191,7 +191,15 @@ export type UpdateProgress = {
 }
 
 export type UpdateState = {
-  phase: 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'downloaded' | 'error'
+  phase:
+    | 'idle'
+    | 'checking'
+    | 'up-to-date'
+    | 'available'
+    | 'downloading'
+    | 'downloaded'
+    | 'installing'
+    | 'error'
   currentVersion: string
   release: UpdateRelease | null
   progress: UpdateProgress | null
