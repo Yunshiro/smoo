@@ -5,6 +5,7 @@ import {
   ensureWorkspaceConfigFile,
   WORKSPACE_CONFIG_FILES,
 } from './workspaceConfig'
+import { assertInsideRootReal } from './pathSafety'
 
 export const workspaceMetaDir = '.smoo'
 
@@ -36,7 +37,10 @@ export function pastedImageName(ext: string) {
 
 export async function ensureWorkspaceMeta(root: string) {
   const dir = path.join(root, workspaceMetaDir)
+  await assertInsideRootReal(dir, root, '工作区配置目录不在当前工作区内')
+  await assertInsideRootReal(path.join(dir, 'images'), root, '工作区图片目录不在当前工作区内')
   await fs.mkdir(path.join(dir, 'images'), { recursive: true })
+  await assertInsideRootReal(path.join(dir, 'images'), root, '工作区图片目录不在当前工作区内')
   for (const file of WORKSPACE_CONFIG_FILES) {
     await ensureWorkspaceConfigFile(root, file)
   }

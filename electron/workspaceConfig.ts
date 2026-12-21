@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { assertInsideRootReal, assertInsideRootRealSync } from './pathSafety'
 
 export const DEFAULT_MCP_SERVER_PORT = 47831
 
@@ -20,7 +21,10 @@ export function isWorkspaceConfigFileName(value: string): value is WorkspaceConf
 }
 
 export function workspaceConfigPath(root: string, name: WorkspaceConfigFileName) {
-  return path.join(path.resolve(root), '.smoo', name)
+  const resolvedRoot = path.resolve(root)
+  const file = path.join(resolvedRoot, '.smoo', name)
+  assertInsideRootRealSync(file, resolvedRoot, '工作区配置文件不在当前工作区内')
+  return file
 }
 
 export function createDefaultMcpServerConfig() {
@@ -52,7 +56,9 @@ export async function ensureWorkspaceConfigFile(
   name: WorkspaceConfigFileName,
 ): Promise<string> {
   const file = workspaceConfigPath(root, name)
+  await assertInsideRootReal(path.dirname(file), root, '工作区配置目录不在当前工作区内')
   await fs.mkdir(path.dirname(file), { recursive: true })
+  await assertInsideRootReal(file, root, '工作区配置目录不在当前工作区内')
   if (!existsSync(file)) {
     await fs.writeFile(file, defaultWorkspaceConfigContent(name), 'utf-8')
   }

@@ -146,6 +146,7 @@ function McpClientSection() {
   const [loadError, setLoadError] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [trusting, setTrusting] = useState(false)
   const [formError, setFormError] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [pendingRemove, setPendingRemove] = useState<{ id: string; name: string } | null>(null)
@@ -244,6 +245,18 @@ function McpClientSection() {
     }
   }
 
+  const trustWorkspace = async () => {
+    setTrusting(true)
+    try {
+      setStatus(await window.smoo.mcpTrustWorkspace())
+      notify('已信任当前工作区的 MCP 配置', 'success')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '信任 MCP 配置失败', 'error')
+    } finally {
+      setTrusting(false)
+    }
+  }
+
   const removeServer = async (serverId: string) => {
     setBusyId(serverId)
     try {
@@ -302,6 +315,23 @@ function McpClientSection() {
 
         {loadError && <p className="integration-error">{loadError}</p>}
         {status?.error && <p className="integration-error">{status.error}</p>}
+
+        {status && !status.trusted && status.servers.some((server) => server.enabled) && (
+          <div className="integration-notice">
+            <div className="integration-notice-copy">
+              <strong>尚未信任此工作区的 MCP 配置</strong>
+              <p>已启用的 MCP 服务器不会自动启动。信任后会按配置连接或运行本地命令。</p>
+            </div>
+            <button
+              type="button"
+              className="integration-btn is-primary"
+              disabled={trusting}
+              onClick={() => void trustWorkspace()}
+            >
+              {trusting ? '正在启动…' : '信任并启动'}
+            </button>
+          </div>
+        )}
 
         {showForm && (
           <div className="mcp-form">

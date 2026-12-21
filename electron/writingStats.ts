@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { WritingStats } from './types'
 import { countChars, splitPage } from '../src/lib/pageTitle'
+import { assertInsideRootRealSync } from './pathSafety'
 
 type WritingStatsFile = WritingStats & {
   version: 1
@@ -31,8 +32,9 @@ function normalizeStats(raw: unknown): WritingStats {
 
 function readStatsFile(root: string): WritingStats {
   const file = statsFilePath(root)
-  if (!existsSync(file)) return { days: {} }
   try {
+    assertInsideRootRealSync(file, root)
+    if (!existsSync(file)) return { days: {} }
     return normalizeStats(JSON.parse(readFileSync(file, 'utf-8')))
   } catch {
     return { days: {} }
@@ -42,7 +44,9 @@ function readStatsFile(root: string): WritingStats {
 function writeStatsFile(root: string, stats: WritingStats) {
   const file = statsFilePath(root)
   try {
+    assertInsideRootRealSync(path.dirname(file), root)
     mkdirSync(path.dirname(file), { recursive: true })
+    assertInsideRootRealSync(file, root)
     const payload: WritingStatsFile = { version: 1, days: stats.days }
     writeFileSync(file, `${JSON.stringify(payload, null, 2)}\n`, 'utf-8')
   } catch {

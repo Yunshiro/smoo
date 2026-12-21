@@ -22,6 +22,30 @@ export type AgentStatus = {
   model: string | null
 }
 
+export type AgentWriteMode = 'manual' | 'auto'
+
+export type AgentWritePreviewLine = {
+  kind: 'add' | 'remove' | 'note'
+  text: string
+}
+
+export type AgentWriteApprovalRequest = {
+  id: string
+  pagePath: string
+  relativePath: string
+  added: number
+  removed: number
+  summary: string
+  lines: AgentWritePreviewLine[]
+}
+
+export type AgentWriteApprovalStatus = 'allowed' | 'denied' | 'cancelled'
+
+export type AgentWriteApprovalResolution = {
+  id: string
+  status: AgentWriteApprovalStatus
+}
+
 export type AgentStreamEvent =
   | { type: 'start'; id: string }
   | { type: 'delta'; id: string; text: string }
@@ -82,6 +106,7 @@ export type McpStatus = {
   servers: McpServerStatus[]
   configPath: string | null
   error: string | null
+  trusted: boolean
 }
 
 export type BuiltInMcpStatus = {

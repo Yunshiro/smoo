@@ -6,7 +6,13 @@ import { streamSimple } from '@earendil-works/pi-ai/api/openai-completions'
 import { obj, opt, str } from '@earendil-works/pi-schema'
 import type { AgentStreamEvent, GitStatus } from './types'
 import { readStoredAgent, type StoredAgent } from './workspaceMeta'
-import { listPages, readPage, searchPages, writePage } from './documentService'
+import {
+  DocumentConflictError,
+  listPages,
+  readPage,
+  searchPages,
+  writePage,
+} from './documentService'
 import { gitPull, gitPush, gitSetRemote, gitStatus, gitSync } from './git'
 import { getMcpAgentTools } from './mcpClient'
 
@@ -17,6 +23,17 @@ export type GitPermissionRequest = {
 }
 
 export type GitPermissionRequester = (request: GitPermissionRequest) => Promise<boolean>
+
+export type AgentWritePermissionRequest = {
+  root: string
+  pagePath: string
+  before: string
+  after: string
+}
+
+export type AgentWritePermissionRequester = (
+  request: AgentWritePermissionRequest,
+) => Promise<boolean>
 
 const systemPrompt = [
   '你是 Smoo 里的写作助手。用户正在编辑一篇 Markdown 页面。',
@@ -53,7 +70,11 @@ function textResult(text: string, isError = false) {
   }
 }
 
-function currentPageTools(root: string, notify: (filePath: string) => void): AgentTool[] {
+function currentPageTools(
+  root: string,
+  notify: (filePath: string) => void,
+  requestWritePermission: AgentWritePermissionRequester,
+): AgentTool[] {
   const readPageTool: AgentTool = {
     name: 'read_current_page',
     label: '读取当前页面',
@@ -81,7 +102,7 @@ function currentPageTools(root: string, notify: (filePath: string) => void): Age
     parameters: obj({
       content: str({ description: '完整的 Markdown 正文，包含开头的一级标题' }),
     }),
-    async execute(_id, params: unknown) {
+    async execute(_id, params: unknown, signal?: AbortSignal) {
       if (!pagePath) return textResult('当前没有打开页面。', true)
       const content =
         params && typeof params === 'object' && 'content' in params && typeof params.content === 'string'
@@ -89,10 +110,41 @@ function currentPageTools(root: string, notify: (filePath: string) => void): Age
           : ''
       if (!content.trim()) return textResult('不能把页面写成空的。', true)
       if (content.length > 1_000_000) return textResult('内容过长。', true)
+      let current
+      try {
+        current = await readPage(root, pagePath)
+      } catch {
+        return textResult('当前页面无法读取，可能已被移动或删除。', true)
+      }
       const next = content.endsWith('\n') ? content : `${content}\n`
-      const doc = await writePage(root, pagePath, next, { source: 'agent' })
-      notify(pagePath)
-      return textResult(`已写回当前页面。版本：${doc.revision}`)
+      if (next === current.content) {
+        return textResult(`页面内容没有变化。版本：${current.revision}`)
+      }
+      if (signal?.aborted) return textResult('操作已取消。', true)
+      const allowed = await requestWritePermission({
+        root,
+        pagePath,
+        before: current.content,
+        after: next,
+      })
+      if (signal?.aborted) return textResult('操作已取消。', true)
+      if (!allowed) return textResult('用户拒绝了修改当前页面。', true)
+      try {
+        const doc = await writePage(root, pagePath, next, {
+          expectedRevision: current.revision,
+          source: 'agent',
+        })
+        notify(pagePath)
+        return textResult(`已写回当前页面。版本：${doc.revision}`)
+      } catch (error) {
+        if (error instanceof DocumentConflictError) {
+          return textResult('页面在确认期间已被修改，未写入，请重新读取当前页面后再试。', true)
+        }
+        return textResult(
+          `写入页面失败：${error instanceof Error ? error.message : String(error)}`,
+          true,
+        )
+      }
     },
   }
 
@@ -342,8 +394,12 @@ async function buildTools(
   root: string,
   notify: (filePath: string) => void,
   requestGitPermission: GitPermissionRequester,
+  requestWritePermission: AgentWritePermissionRequester,
 ) {
-  const baseTools = [...currentPageTools(root, notify), ...gitTools(root, requestGitPermission)]
+  const baseTools = [
+    ...currentPageTools(root, notify, requestWritePermission),
+    ...gitTools(root, requestGitPermission),
+  ]
   let mcpTools: AgentTool[] = []
   try {
     mcpTools = await getMcpAgentTools(root)
@@ -358,6 +414,7 @@ async function openSession(
   stored: StoredAgent,
   notify: (filePath: string) => void,
   requestGitPermission: GitPermissionRequester,
+  requestWritePermission: AgentWritePermissionRequester,
 ) {
   if (
     live &&
@@ -366,11 +423,16 @@ async function openSession(
     live.baseUrl === stored.baseUrl &&
     live.agent.state.model.id === stored.model
   ) {
-    live.agent.state.tools = await buildTools(root, notify, requestGitPermission)
+    live.agent.state.tools = await buildTools(
+      root,
+      notify,
+      requestGitPermission,
+      requestWritePermission,
+    )
     return live.agent
   }
   const model = endpointModel(stored)
-  const tools = await buildTools(root, notify, requestGitPermission)
+  const tools = await buildTools(root, notify, requestGitPermission, requestWritePermission)
   const agent = new Agent({
     initialState: {
       systemPrompt,
@@ -413,6 +475,7 @@ export async function runAgentPrompt(input: {
   emit: (event: AgentStreamEvent) => void
   onPage: (filePath: string) => void
   requestGitPermission: GitPermissionRequester
+  requestWritePermission: AgentWritePermissionRequester
 }) {
   if (running) {
     input.emit({ type: 'error', id: '', message: '上一条还在回复。' })
@@ -445,6 +508,7 @@ export async function runAgentPrompt(input: {
       stored,
       (filePath) => live?.onPage?.(filePath),
       input.requestGitPermission,
+      input.requestWritePermission,
     )
     if (runEpoch !== epoch || activeRunId !== id) return
     if (live) live.onPage = input.onPage

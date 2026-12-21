@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { WorkspaceCommand } from './types'
 import { createPage, getActiveDocument } from './documentService'
 import { composePage } from '../src/lib/pageTitle'
+import { workspaceConfigPath } from './workspaceConfig'
 
 const builtins: WorkspaceCommand[] = [
   {
@@ -116,7 +117,7 @@ const builtins: WorkspaceCommand[] = [
 
 async function readWorkspaceCommands(root: string | null): Promise<WorkspaceCommand[]> {
   if (!root) return []
-  const file = path.join(root, '.smoo', 'commands.json')
+  const file = workspaceConfigPath(root, 'commands.json')
   try {
     const raw = JSON.parse(await fs.readFile(file, 'utf-8')) as unknown
     const list = Array.isArray(raw)

@@ -3,6 +3,9 @@ import type {
   AgentStatus,
   AgentStreamEvent,
   AgentToolActivity,
+  AgentWriteApprovalRequest,
+  AgentWriteApprovalResolution,
+  AgentWriteMode,
   BuiltInMcpStatus,
   CliStatus,
   EditorFormatAction,
@@ -64,11 +67,26 @@ export type SmooApi = {
   promptAgent: (filePath: string | null, text: string) => Promise<void>
   abortAgent: () => Promise<void>
   terminateAgent: () => Promise<void>
+  agentWriteMode: () => Promise<AgentWriteMode>
+  setAgentWriteMode: (mode: AgentWriteMode) => Promise<AgentWriteMode>
+  pendingAgentWritePermission: () => Promise<AgentWriteApprovalRequest | null>
+  respondAgentWritePermission: (
+    id: string,
+    allowed: boolean,
+    remember: boolean,
+  ) => Promise<boolean>
+  cancelPendingAgentWritePermissions: () => Promise<void>
   onAgentStream: (cb: (event: AgentStreamEvent) => void) => () => void
   onAgentPage: (cb: (filePath: string) => void) => () => void
   onAgentTool: (cb: (activity: AgentToolActivity) => void) => () => void
+  onAgentWriteModeChanged: (cb: (mode: AgentWriteMode) => void) => () => void
+  onAgentWritePermission: (cb: (request: AgentWriteApprovalRequest) => void) => () => void
+  onAgentWritePermissionResolved: (
+    cb: (resolution: AgentWriteApprovalResolution) => void,
+  ) => () => void
   mcpStatus: () => Promise<McpStatus>
   mcpReload: () => Promise<McpStatus>
+  mcpTrustWorkspace: () => Promise<McpStatus>
   mcpSaveServer: (input: McpServerInput) => Promise<McpStatus>
   mcpRemoveServer: (serverId: string) => Promise<McpStatus>
   mcpSetServerEnabled: (serverId: string, enabled: boolean) => Promise<McpStatus>
@@ -168,6 +186,12 @@ const api: SmooApi = {
   promptAgent: (filePath, text) => ipcRenderer.invoke('agent:prompt', filePath, text),
   abortAgent: () => ipcRenderer.invoke('agent:abort'),
   terminateAgent: () => ipcRenderer.invoke('agent:terminate'),
+  agentWriteMode: () => ipcRenderer.invoke('agent:get-write-mode'),
+  setAgentWriteMode: (mode) => ipcRenderer.invoke('agent:set-write-mode', mode),
+  pendingAgentWritePermission: () => ipcRenderer.invoke('agent:pending-write-permission'),
+  respondAgentWritePermission: (id, allowed, remember) =>
+    ipcRenderer.invoke('agent:respond-write-permission', id, allowed, remember),
+  cancelPendingAgentWritePermissions: () => ipcRenderer.invoke('agent:cancel-write-permissions'),
   onAgentStream: (cb) => {
     const handler = (_event: unknown, payload: AgentStreamEvent) => cb(payload)
     ipcRenderer.on('agent:stream', handler)
@@ -183,8 +207,24 @@ const api: SmooApi = {
     ipcRenderer.on('agent:tool', handler)
     return () => ipcRenderer.removeListener('agent:tool', handler)
   },
+  onAgentWriteModeChanged: (cb) => {
+    const handler = (_event: unknown, mode: AgentWriteMode) => cb(mode)
+    ipcRenderer.on('agent:write-mode-changed', handler)
+    return () => ipcRenderer.removeListener('agent:write-mode-changed', handler)
+  },
+  onAgentWritePermission: (cb) => {
+    const handler = (_event: unknown, request: AgentWriteApprovalRequest) => cb(request)
+    ipcRenderer.on('agent:write-permission', handler)
+    return () => ipcRenderer.removeListener('agent:write-permission', handler)
+  },
+  onAgentWritePermissionResolved: (cb) => {
+    const handler = (_event: unknown, resolution: AgentWriteApprovalResolution) => cb(resolution)
+    ipcRenderer.on('agent:write-permission-resolved', handler)
+    return () => ipcRenderer.removeListener('agent:write-permission-resolved', handler)
+  },
   mcpStatus: () => ipcRenderer.invoke('mcp:status'),
   mcpReload: () => ipcRenderer.invoke('mcp:reload'),
+  mcpTrustWorkspace: () => ipcRenderer.invoke('mcp:trust-workspace'),
   mcpSaveServer: (input) => ipcRenderer.invoke('mcp:save-server', input),
   mcpRemoveServer: (serverId) => ipcRenderer.invoke('mcp:remove-server', serverId),
   mcpSetServerEnabled: (serverId, enabled) =>

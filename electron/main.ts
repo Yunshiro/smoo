@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, ipcMain, dialog, protocol, shell, Menu, screen } from 'electron'
 import type { MenuItemConstructorOptions } from 'electron'
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import fs from 'node:fs/promises'
 import { existsSync, readFileSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
@@ -7,6 +8,9 @@ import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import type {
   AgentStreamEvent,
+  AgentWriteApprovalRequest,
+  AgentWriteApprovalResolution,
+  AgentWriteMode,
   EditorFormatAction,
   EditorFormatState,
   GitRemoteConfigInput,
@@ -21,8 +25,19 @@ import {
   resetAgentSession,
   runAgentPrompt,
   terminateAgentConversation,
+  type AgentWritePermissionRequest,
   type GitPermissionRequest,
 } from './agentSession'
+import {
+  assertInsideRootReal,
+  assertInsideRootRealSync,
+  isInsideRoot,
+  isSameRealPath,
+  pathKey,
+  resolveRealPathAllowMissing,
+} from './pathSafety'
+import { buildWritePreview, getAgentWriteMode, setAgentWriteMode } from './agentPermissions'
+import { moveMcpTrustEntry } from './mcpTrust'
 import {
   ensureWorkspaceMeta,
   imageExtension,
@@ -46,6 +61,8 @@ import {
   saveMcpServer,
   setMcpServerEnabled,
   setMcpToolPermission,
+  trustMcpWorkspace,
+  type WorkspaceTrustRequest,
 } from './mcpClient'
 import {
   configureBuiltInMcp,
@@ -144,11 +161,6 @@ type WindowState = {
   maximized?: boolean
 }
 
-function pathKey(target: string) {
-  const resolved = path.resolve(target)
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
-}
-
 function activeRoot() {
   return store.paths.includes(store.activePath) ? store.activePath : store.paths[0]
 }
@@ -172,8 +184,121 @@ async function persist() {
   await saveStore(store)
   startWatching()
   broadcastChanged()
-  void reloadMcpServers(activeRoot() ?? null)
+  void reloadMcpServers(activeRoot() ?? null, { promptUntrusted: true })
   void refreshBuiltInMcpForWorkspace()
+}
+
+let pendingMcpTrust: { key: string; promise: Promise<boolean> } | null = null
+
+async function requestMcpWorkspaceTrust(request: WorkspaceTrustRequest): Promise<boolean> {
+  const key = `${pathKey(request.root)}:${request.hash}`
+  if (pendingMcpTrust?.key === key) return pendingMcpTrust.promise
+  const promise = (async () => {
+    const lines = request.servers.map((server) =>
+      server.transport === 'stdio'
+        ? `• ${server.name}（stdio）\n  ${server.command ?? ''} ${(server.args ?? []).join(' ')}`.trimEnd()
+        : `• ${server.name}（HTTP）\n  ${server.url ?? ''}`.trimEnd(),
+    )
+    const options = {
+      type: 'question' as const,
+      title: '信任此工作区的 MCP 服务器？',
+      message: `工作区「${path.basename(request.root)}」配置了 ${request.servers.length} 个启用的 MCP 服务器`,
+      detail:
+        'MCP 服务器拥有独立于工作区的权限，stdio 服务器会启动本地命令。只有在你信任这个工作区时才继续：\n\n' +
+        lines.join('\n\n'),
+      buttons: ['信任并启动', '暂不启动'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    }
+    const result =
+      mainWindow && !mainWindow.isDestroyed()
+        ? await dialog.showMessageBox(mainWindow, options)
+        : await dialog.showMessageBox(options)
+    return result.response === 0
+  })()
+  pendingMcpTrust = { key, promise }
+  try {
+    return await promise
+  } finally {
+    if (pendingMcpTrust?.promise === promise) pendingMcpTrust = null
+  }
+}
+
+type PendingWriteApproval = {
+  request: AgentWriteApprovalRequest
+  root: string
+  timer: ReturnType<typeof setTimeout>
+  resolve: (allowed: boolean) => void
+}
+
+const pendingWriteApprovals = new Map<string, PendingWriteApproval>()
+
+function sendApprovalResolved(id: string, status: AgentWriteApprovalResolution['status']) {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.webContents.send('agent:write-permission-resolved', { id, status })
+}
+
+function cancelPendingWriteApprovals() {
+  if (pendingWriteApprovals.size === 0) return
+  for (const entry of pendingWriteApprovals.values()) {
+    clearTimeout(entry.timer)
+    sendApprovalResolved(entry.request.id, 'cancelled')
+    entry.resolve(false)
+  }
+  pendingWriteApprovals.clear()
+}
+
+async function respondAgentWritePermission(
+  id: string,
+  allowed: boolean,
+  remember: boolean,
+): Promise<boolean> {
+  const entry = pendingWriteApprovals.get(id)
+  if (!entry) return false
+  pendingWriteApprovals.delete(id)
+  clearTimeout(entry.timer)
+  if (allowed && remember) {
+    const next = await setAgentWriteMode(entry.root, 'auto')
+    mainWindow?.webContents.send('agent:write-mode-changed', next)
+  }
+  sendApprovalResolved(id, allowed ? 'allowed' : 'denied')
+  entry.resolve(allowed)
+  return true
+}
+
+function resetAgentSessionSafe() {
+  cancelPendingWriteApprovals()
+  resetAgentSession()
+}
+
+async function requestAgentWritePermission(input: AgentWritePermissionRequest): Promise<boolean> {
+  const mode = await getAgentWriteMode(input.root)
+  if (mode === 'auto') return true
+  const win = mainWindow
+  if (!win || win.isDestroyed()) return false
+  const preview = buildWritePreview(input.before, input.after)
+  const relativePath = path.relative(input.root, input.pagePath).split(path.sep).join('/')
+  const request: AgentWriteApprovalRequest = {
+    id: randomUUID(),
+    pagePath: input.pagePath,
+    relativePath,
+    added: preview.added,
+    removed: preview.removed,
+    summary: preview.summary,
+    lines: preview.lines,
+  }
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      const entry = pendingWriteApprovals.get(request.id)
+      if (!entry) return
+      pendingWriteApprovals.delete(request.id)
+      sendApprovalResolved(request.id, 'cancelled')
+      entry.resolve(false)
+    }, 120_000)
+    pendingWriteApprovals.set(request.id, { request, root: input.root, timer, resolve })
+    win.webContents.send('agent:write-permission', request)
+  })
 }
 
 async function requestMcpPermission(input: {
@@ -277,22 +402,17 @@ function startWatching() {
   }
 }
 
-function isInsideRoot(target: string, root: string) {
-  const resolved = path.resolve(target)
-  const base = path.resolve(root)
-  const rel = path.relative(base, resolved)
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
-}
-
-function assertInside(target: string) {
+async function assertInside(target: string) {
   const root = activeRoot()
-  if (!root || !isInsideRoot(target, root)) throw new Error('Path outside workspace')
+  if (!root) throw new Error('No workspace')
+  await assertInsideRootReal(target, root)
 }
 
-function assertNotRoot(target: string) {
+async function assertNotRoot(target: string) {
   const root = activeRoot()
   if (!root) throw new Error('No workspace')
   if (pathKey(target) === pathKey(root)) throw new Error('Cannot modify workspace root')
+  if (await isSameRealPath(target, root)) throw new Error('Cannot modify workspace root')
 }
 
 function remember(folder: string) {
@@ -476,6 +596,7 @@ function createWindow() {
   })
   win.on('close', () => saveWindowState(win))
   win.on('closed', () => {
+    cancelPendingWriteApprovals()
     if (mainWindow === win) mainWindow = null
   })
 
@@ -514,7 +635,7 @@ function showWorkspaceError(message: string, detail: string) {
 }
 
 async function openWorkspaceDirect(resolved: string) {
-  resetAgentSession()
+  resetAgentSessionSafe()
   remember(resolved)
   try {
     await ensureWorkspaceMeta(resolved)
@@ -629,11 +750,11 @@ async function handleSecondInstance(argv: string[], workingDirectory: string) {
   focusMainWindow()
 }
 
-function assetUrl(pagePath: string, src: string) {
+async function assetUrl(pagePath: string, src: string) {
   if (!src || /^(https?:|data:|smoo:)/i.test(src)) return src
-  assertInside(pagePath)
+  await assertInside(pagePath)
   const absolute = path.resolve(path.dirname(pagePath), src)
-  assertInside(absolute)
+  await assertInside(absolute)
   const root = activeRoot()
   if (!root) throw new Error('No workspace')
   const relative = path.relative(root, absolute).split(path.sep).join('/')
@@ -696,6 +817,7 @@ if (!gotSingleInstanceLock) {
     })
     configureMcpClient({
       requestPermission: requestMcpPermission,
+      requestWorkspaceTrust: (request) => requestMcpWorkspaceTrust(request),
       onStatusChanged: () => {
         mainWindow?.webContents.send('mcp:changed')
       },
@@ -767,6 +889,15 @@ if (!gotSingleInstanceLock) {
       const relative = decodeURIComponent(url.pathname).replace(/^\/+/, '')
       const filePath = path.resolve(root, relative)
       if (!isInsideRoot(filePath, root)) return new Response(null, { status: 403 })
+      try {
+        const [realRoot, realFile] = await Promise.all([
+          resolveRealPathAllowMissing(root),
+          resolveRealPathAllowMissing(filePath),
+        ])
+        if (!isInsideRoot(realFile, realRoot)) return new Response(null, { status: 403 })
+      } catch {
+        return new Response(null, { status: 403 })
+      }
       const type = imageContentTypes[path.extname(filePath).toLowerCase()]
       if (!type) return new Response(null, { status: 415 })
       try {
@@ -797,7 +928,7 @@ if (!gotSingleInstanceLock) {
     }
 
     if (initialWorkspace) {
-      resetAgentSession()
+      resetAgentSessionSafe()
       remember(initialWorkspace)
       try {
         await ensureWorkspaceMeta(initialWorkspace)
@@ -807,12 +938,20 @@ if (!gotSingleInstanceLock) {
       await saveStore(store)
     }
 
-    void reloadMcpServers(activeRoot() ?? null)
     const root = activeRoot()
-    if (root && existsSync(root)) await ensureWorkspaceMeta(root)
+    if (root && existsSync(root)) {
+      try {
+        await ensureWorkspaceMeta(root)
+      } catch {
+        // The workspace can still open even if metadata could not be created.
+      }
+    }
     startWatching()
     setupApplicationMenu()
     createWindow()
+    mainWindow?.webContents.once('did-finish-load', () => {
+      void reloadMcpServers(activeRoot() ?? null, { promptUntrusted: true })
+    })
     if (startupUrlIntent) {
       openWorkspaceViaRenderer(startupUrlIntent.workspaceRoot, startupUrlIntent.pagePath)
     }
@@ -946,6 +1085,12 @@ ipcMain.handle(
     setMcpToolPermission(serverId, toolName, permission),
 )
 
+ipcMain.handle('mcp:trust-workspace', async () => {
+  const root = activeRoot()
+  if (!root) throw new Error('当前没有打开工作区')
+  return trustMcpWorkspace(root)
+})
+
 ipcMain.handle('mcp-server:status', () => getBuiltInMcpStatus())
 ipcMain.handle('mcp-server:set-enabled', (_event, enabled: boolean) => setBuiltInMcpEnabled(enabled))
 ipcMain.handle('mcp-server:regenerate-token', () => regenerateBuiltInMcpToken())
@@ -1055,7 +1200,7 @@ ipcMain.on('documents:set-selection', (_event, text: string) => {
 ipcMain.handle('workspace:get-state', () => toState(store))
 
 ipcMain.handle('workspace:switch', async (_e, folderPath: string) => {
-  resetAgentSession()
+  resetAgentSessionSafe()
   const resolved = path.resolve(folderPath)
   if (!store.paths.some((item) => path.resolve(item) === resolved)) return toState(store)
   store.activePath = store.paths.find((item) => path.resolve(item) === resolved) ?? resolved
@@ -1071,7 +1216,7 @@ ipcMain.handle('workspace:open', async () => {
   })
   const picked = result.filePaths[0]
   if (result.canceled || !picked) return toState(store)
-  resetAgentSession()
+  resetAgentSessionSafe()
   remember(picked)
   await ensureWorkspaceMeta(path.resolve(picked))
   await persist()
@@ -1081,7 +1226,7 @@ ipcMain.handle('workspace:open', async () => {
 ipcMain.handle('workspace:open-path', async (_e, folderPath: string) => {
   const resolved = resolveWorkspaceDirectory(String(folderPath ?? ''), process.cwd())
   if (!resolved) throw new Error(`找不到文件夹：${folderPath}`)
-  resetAgentSession()
+  resetAgentSessionSafe()
   remember(resolved)
   await ensureWorkspaceMeta(resolved)
   await persist()
@@ -1095,7 +1240,7 @@ ipcMain.handle('workspace:create', async (_e, name: string) => {
   })
   const parent = result.filePaths[0]
   if (result.canceled || !parent) return toState(store)
-  resetAgentSession()
+  resetAgentSessionSafe()
   const cleaned = String(name ?? '')
     .trim()
     .replace(/[\\/:*?"<>|]/g, '') || '未命名工作区'
@@ -1121,10 +1266,11 @@ ipcMain.handle('workspace:rename', async (_e, folderPath: string, name: string) 
   if (!cleaned || cleaned === path.basename(current)) return toState(store)
   const next = path.join(path.dirname(current), cleaned)
   if (existsSync(next) && pathKey(next) !== pathKey(current)) return toState(store)
-  resetAgentSession()
+  resetAgentSessionSafe()
   await fs.rename(current, next)
   store.paths = store.paths.map((item) => (pathKey(item) === pathKey(current) ? next : item))
   store.activePath = next
+  await moveMcpTrustEntry(current, next).catch(() => {})
   await persist()
   return toState(store)
 })
@@ -1138,7 +1284,7 @@ ipcMain.handle('workspace:forget', async (_e, folderPath: string) => {
     store.activePath = store.paths[0]
   }
   if (wasActive || !store.paths.some((item) => pathKey(item) === pathKey(store.activePath))) {
-    resetAgentSession()
+    resetAgentSessionSafe()
   }
   await persist()
   return toState(store)
@@ -1151,7 +1297,7 @@ ipcMain.handle('workspace:get-tree', async () => {
 })
 
 ipcMain.handle('file:read', async (_e, filePath: string) => {
-  assertInside(filePath)
+  await assertInside(filePath)
   return fs.readFile(filePath, 'utf-8')
 })
 
@@ -1229,7 +1375,7 @@ ipcMain.handle('editor:show-context-menu', (event, rawState: Partial<EditorForma
 })
 
 ipcMain.handle('file:write', async (_e, filePath: string, content: string) => {
-  assertInside(filePath)
+  await assertInside(filePath)
   const root = activeRoot()
   let previous: string | null = null
   try {
@@ -1246,8 +1392,9 @@ ipcMain.handle('file:write', async (_e, filePath: string, content: string) => {
 
 ipcMain.on('file:write-sync', (event, filePath: string, content: string) => {
   try {
-    assertInside(filePath)
     const root = activeRoot()
+    if (!root) throw new Error('No workspace')
+    assertInsideRootRealSync(filePath, root)
     let previous: string | null = null
     try {
       previous = readFileSync(filePath, 'utf-8')
@@ -1330,7 +1477,7 @@ async function uniqueChild(parentDir: string, baseName: string, asFile: boolean)
 }
 
 ipcMain.handle('file:create', async (_e, parentDir: string, baseName: string) => {
-  assertInside(parentDir)
+  await assertInside(parentDir)
   const { target, stem } = await uniqueChild(parentDir, baseName, true)
   await fs.writeFile(target, `# ${stem}\n\n`, 'utf-8')
   await notifyTree()
@@ -1338,7 +1485,7 @@ ipcMain.handle('file:create', async (_e, parentDir: string, baseName: string) =>
 })
 
 ipcMain.handle('file:mkdir', async (_e, parentDir: string, baseName: string) => {
-  assertInside(parentDir)
+  await assertInside(parentDir)
   const { target } = await uniqueChild(parentDir, baseName, false)
   await fs.mkdir(target)
   await notifyTree()
@@ -1346,15 +1493,15 @@ ipcMain.handle('file:mkdir', async (_e, parentDir: string, baseName: string) => 
 })
 
 ipcMain.handle('file:delete', async (_e, target: string) => {
-  assertInside(target)
-  assertNotRoot(target)
+  await assertInside(target)
+  await assertNotRoot(target)
   await fs.rm(target, { recursive: true, force: true })
   await notifyTree()
 })
 
 ipcMain.handle('file:rename', async (_e, oldPath: string, newBaseName: string) => {
-  assertInside(oldPath)
-  assertNotRoot(oldPath)
+  await assertInside(oldPath)
+  await assertNotRoot(oldPath)
   const stat = await fs.stat(oldPath)
   const dir = path.dirname(oldPath)
   const cleaned = sanitizeBaseName(newBaseName)
@@ -1388,9 +1535,9 @@ ipcMain.handle('file:rename', async (_e, oldPath: string, newBaseName: string) =
 })
 
 ipcMain.handle('file:move', async (_e, sourcePath: string, destinationDir: string) => {
-  assertInside(sourcePath)
-  assertInside(destinationDir)
-  assertNotRoot(sourcePath)
+  await assertInside(sourcePath)
+  await assertInside(destinationDir)
+  await assertNotRoot(sourcePath)
   const source = path.resolve(sourcePath)
   const destination = path.resolve(destinationDir)
   const destinationStat = await fs.stat(destination).catch(() => null)
@@ -1429,12 +1576,12 @@ ipcMain.handle('file:move', async (_e, sourcePath: string, destinationDir: strin
 })
 
 ipcMain.handle('file:reveal', async (_e, filePath: string) => {
-  assertInside(filePath)
+  await assertInside(filePath)
   shell.showItemInFolder(filePath)
 })
 
 ipcMain.handle('image:save', async (_e, pagePath: string, bytes: Uint8Array, mime: string) => {
-  assertInside(pagePath)
+  await assertInside(pagePath)
   const root = activeRoot()
   if (!root) throw new Error('No workspace')
   const ext = imageExtension(mime)
@@ -1442,6 +1589,7 @@ ipcMain.handle('image:save', async (_e, pagePath: string, bytes: Uint8Array, mim
   if (bytes.byteLength > 20 * 1024 * 1024) throw new Error('Image too large')
   await ensureWorkspaceMeta(root)
   const absolute = path.join(root, '.smoo', 'images', pastedImageName(ext))
+  await assertInsideRootReal(absolute, root)
   await fs.writeFile(absolute, bytes)
   return path.relative(path.dirname(pagePath), absolute).split(path.sep).join('/')
 })
@@ -1451,7 +1599,7 @@ ipcMain.handle('image:resolve', (_e, pagePath: string, src: string) => assetUrl(
 ipcMain.handle('image:read', async (_e, pagePath: string, src: string) => {
   const root = activeRoot()
   if (!root) throw new Error('No workspace')
-  assertInside(pagePath)
+  await assertInside(pagePath)
   return readWorkspaceImage(root, pagePath, src)
 })
 
@@ -1482,7 +1630,7 @@ ipcMain.handle('agent:status', async () => {
 ipcMain.handle('agent:save-key', async (_e, input: { baseUrl?: string; model?: string; apiKey?: string }) => {
   const root = activeRoot()
   if (!root) throw new Error('没有打开工作区')
-  resetAgentSession()
+  resetAgentSessionSafe()
   const stored = await writeStoredAgent(root, {
     baseUrl: String(input?.baseUrl ?? ''),
     model: String(input?.model ?? ''),
@@ -1492,11 +1640,35 @@ ipcMain.handle('agent:save-key', async (_e, input: { baseUrl?: string; model?: s
 })
 
 ipcMain.handle('agent:abort', () => {
+  cancelPendingWriteApprovals()
   abortAgentRun()
 })
 
 ipcMain.handle('agent:terminate', () => {
   terminateAgentConversation()
+})
+
+ipcMain.handle('agent:pending-write-permission', () => {
+  const entries = [...pendingWriteApprovals.values()]
+  return entries.length > 0 ? entries[entries.length - 1].request : null
+})
+
+ipcMain.handle(
+  'agent:respond-write-permission',
+  (_e, id: string, allowed: boolean, remember: boolean) =>
+    respondAgentWritePermission(String(id ?? ''), allowed === true, remember === true),
+)
+
+ipcMain.handle('agent:cancel-write-permissions', () => {
+  cancelPendingWriteApprovals()
+})
+
+ipcMain.handle('agent:get-write-mode', () => getAgentWriteMode(activeRoot() ?? null))
+
+ipcMain.handle('agent:set-write-mode', async (_e, mode: AgentWriteMode) => {
+  const next = await setAgentWriteMode(activeRoot() ?? null, mode)
+  mainWindow?.webContents.send('agent:write-mode-changed', next)
+  return next
 })
 
 ipcMain.handle('agent:prompt', async (_e, filePath: string | null, text: string) => {
@@ -1506,7 +1678,7 @@ ipcMain.handle('agent:prompt', async (_e, filePath: string | null, text: string)
   if (!message) throw new Error('请输入内容')
   let page: string | null = null
   if (filePath) {
-    assertInside(filePath)
+    await assertInside(filePath)
     page = filePath
   }
   await runAgentPrompt({
@@ -1519,5 +1691,6 @@ ipcMain.handle('agent:prompt', async (_e, filePath: string | null, text: string)
       mainWindow?.webContents.send('agent:page', updated)
     },
     requestGitPermission: (request) => requestGitPermission(request),
+    requestWritePermission: (request) => requestAgentWritePermission(request),
   })
 })

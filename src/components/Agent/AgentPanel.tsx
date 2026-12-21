@@ -1,17 +1,117 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, CircleStop, Plug, Sparkles, Square, X } from 'lucide-react'
+import { ArrowUp, Check, CircleStop, FileText, Plug, Sparkles, Square, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { AgentStatus } from '../../../electron/types'
+import type {
+  AgentStatus,
+  AgentWriteApprovalRequest,
+  AgentWriteApprovalStatus,
+  AgentWriteMode,
+} from '../../../electron/types'
 import { useToast } from '../Toast/Toast'
 import './AgentPanel.css'
 
-type ChatLine = {
-  id: string
-  role: 'user' | 'agent'
-  text: string
-  error?: boolean
-  stopped?: boolean
+type ChatLine =
+  | {
+      id: string
+      role: 'user' | 'agent'
+      text: string
+      error?: boolean
+      stopped?: boolean
+    }
+  | {
+      id: string
+      role: 'approval'
+      request: AgentWriteApprovalRequest
+      status: 'pending' | AgentWriteApprovalStatus
+    }
+
+function WriteApprovalCard({
+  request,
+  status,
+  remember,
+  busy,
+  onToggleRemember,
+  onRespond,
+}: {
+  request: AgentWriteApprovalRequest
+  status: 'pending' | AgentWriteApprovalStatus
+  remember: boolean
+  busy: boolean
+  onToggleRemember: (value: boolean) => void
+  onRespond: (allowed: boolean) => void
+}) {
+  const pending = status === 'pending'
+  return (
+    <div className="agent-approval" role="group" aria-label="修改确认">
+      <div className="agent-approval-head">
+        <span className="agent-approval-icon" aria-hidden>
+          <FileText size={13} strokeWidth={1.9} />
+        </span>
+        <div className="agent-approval-copy">
+          <div className="agent-approval-title">
+            <span>修改页面</span>
+            <code>{request.relativePath}</code>
+          </div>
+          <span className="agent-approval-summary">{request.summary}</span>
+        </div>
+      </div>
+      {request.lines.length > 0 && (
+        <div className="agent-approval-diff" tabIndex={0}>
+          {request.lines.map((line, index) => (
+            <div key={`${index}-${line.kind}`} className={`agent-diff-line is-${line.kind}`}>
+              <span className="agent-diff-sign" aria-hidden>
+                {line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : '…'}
+              </span>
+              <span className="agent-diff-text">{line.text || ' '}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {pending ? (
+        <div className="agent-approval-actions">
+          <label className="agent-approval-remember">
+            <input
+              type="checkbox"
+              checked={remember}
+              disabled={busy}
+              onChange={(event) => onToggleRemember(event.target.checked)}
+            />
+            本工作区不再询问
+          </label>
+          <div className="agent-approval-buttons">
+            <button
+              type="button"
+              className="agent-approval-btn"
+              disabled={busy}
+              onClick={() => onRespond(false)}
+            >
+              <X size={12} strokeWidth={2} />
+              拒绝
+            </button>
+            <button
+              type="button"
+              className="agent-approval-btn is-allow"
+              disabled={busy}
+              onClick={() => onRespond(true)}
+            >
+              <Check size={12} strokeWidth={2} />
+              允许
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className={`agent-approval-result is-${status}`}>
+          {status === 'allowed' ? (
+            <Check size={12} strokeWidth={2} />
+          ) : (
+            <X size={12} strokeWidth={2} />
+          )}
+          {status === 'allowed' ? '已允许修改' : status === 'denied' ? '已拒绝修改' : '已取消修改'}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function hostOf(baseUrl: string) {
@@ -48,19 +148,29 @@ export function AgentPanel({
   const [keyDraft, setKeyDraft] = useState('')
   const [lines, setLines] = useState<ChatLine[]>([])
   const [status, setStatus] = useState<AgentStatus>({ configured: false, baseUrl: null, model: null })
+  const [writeMode, setWriteMode] = useState<AgentWriteMode>('manual')
   const [replacing, setReplacing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [streamingId, setStreamingId] = useState<string | null>(null)
   const [terminating, setTerminating] = useState(false)
   const [toolActivity, setToolActivity] = useState<string | null>(null)
   const [keyError, setKeyError] = useState('')
+  const [rememberApproval, setRememberApproval] = useState(false)
+  const [approvalBusy, setApprovalBusy] = useState(false)
   const logRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const requestSeqRef = useRef(0)
   const activeRunIdsRef = useRef(new Set<string>())
   const consumedPromptRef = useRef<number | null>(null)
+  const pendingApprovalRef = useRef(false)
   const onPromptRequestHandledRef = useRef(onPromptRequestHandled)
   onPromptRequestHandledRef.current = onPromptRequestHandled
+
+  useEffect(() => {
+    pendingApprovalRef.current = lines.some(
+      (line) => line.role === 'approval' && line.status === 'pending',
+    )
+  }, [lines])
 
   useEffect(() => {
     const log = logRef.current
@@ -77,10 +187,48 @@ export function AgentPanel({
   useEffect(() => {
     let cancelled = false
     const load = async () => {
-      const next = await window.smoo.agentStatus()
-      if (!cancelled) setStatus(next)
+      const [next, mode] = await Promise.all([
+        window.smoo.agentStatus(),
+        window.smoo.agentWriteMode(),
+      ])
+      if (!cancelled) {
+        setStatus(next)
+        setWriteMode(mode)
+      }
     }
     void load()
+    const appendApproval = (request: AgentWriteApprovalRequest) => {
+      setLines((current) =>
+        current.some((line) => line.id === request.id)
+          ? current
+          : [...current, { id: request.id, role: 'approval', request, status: 'pending' }],
+      )
+    }
+    const offMode = window.smoo.onAgentWriteModeChanged((mode) => {
+      setWriteMode(mode)
+    })
+    const offPermission = window.smoo.onAgentWritePermission((request) => {
+      setRememberApproval(false)
+      setApprovalBusy(false)
+      appendApproval(request)
+    })
+    const offResolved = window.smoo.onAgentWritePermissionResolved((resolution) => {
+      setLines((current) =>
+        current.map((line) =>
+          line.role === 'approval' && line.id === resolution.id
+            ? { ...line, status: resolution.status }
+            : line,
+        ),
+      )
+      setApprovalBusy(false)
+    })
+    void window.smoo
+      .pendingAgentWritePermission()
+      .then((request) => {
+        if (!cancelled || !request) return
+        appendApproval(request)
+      })
+      .catch(() => {})
     const offWorkspace = window.smoo.onWorkspaceChanged(() => {
       requestSeqRef.current += 1
       activeRunIdsRef.current.clear()
@@ -94,6 +242,8 @@ export function AgentPanel({
       setStreamingId(null)
       setTerminating(false)
       setToolActivity(null)
+      setRememberApproval(false)
+      setApprovalBusy(false)
       void load()
     })
     const offTool = window.smoo.onAgentTool((activity) => {
@@ -114,14 +264,18 @@ export function AgentPanel({
         if (!activeRunIdsRef.current.has(event.id)) return
         setLines((current) =>
           current.map((line) =>
-            line.id === event.id ? { ...line, text: line.text + event.text } : line,
+            line.role === 'agent' && line.id === event.id
+              ? { ...line, text: line.text + event.text }
+              : line,
           ),
         )
       } else if (event.type === 'done') {
         activeRunIdsRef.current.delete(event.id)
         if (event.stopped) {
           setLines((current) =>
-            current.map((line) => (line.id === event.id ? { ...line, stopped: true } : line)),
+            current.map((line) =>
+              line.role === 'agent' && line.id === event.id ? { ...line, stopped: true } : line,
+            ),
           )
         }
         setBusy(false)
@@ -135,9 +289,9 @@ export function AgentPanel({
         setStreamingId(null)
         setToolActivity(null)
         setLines((current) => {
-          if (event.id && current.some((line) => line.id === event.id)) {
+          if (event.id && current.some((line) => line.role === 'agent' && line.id === event.id)) {
             return current.map((line) =>
-              line.id === event.id
+              line.role === 'agent' && line.id === event.id
                 ? { ...line, text: line.text ? `${line.text}\n\n${message}` : message, error: true }
                 : line,
             )
@@ -148,11 +302,42 @@ export function AgentPanel({
     })
     return () => {
       cancelled = true
+      offMode()
+      offPermission()
+      offResolved()
       offWorkspace()
       offTool()
       offStream()
+      if (pendingApprovalRef.current) {
+        void window.smoo.cancelPendingAgentWritePermissions().catch(() => {})
+      }
     }
   }, [])
+
+  const respondApproval = async (id: string, allowed: boolean) => {
+    if (approvalBusy) return
+    setApprovalBusy(true)
+    try {
+      const handled = await window.smoo.respondAgentWritePermission(
+        id,
+        allowed,
+        allowed && rememberApproval,
+      )
+      if (!handled) setApprovalBusy(false)
+    } catch (error) {
+      setApprovalBusy(false)
+      notify(error instanceof Error ? error.message : '提交修改确认失败', 'error')
+    }
+  }
+
+  const changeWriteMode = async (mode: AgentWriteMode) => {
+    if (mode === writeMode) return
+    try {
+      setWriteMode(await window.smoo.setAgentWriteMode(mode))
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '设置修改权限失败', 'error')
+    }
+  }
 
   const saveKey = async () => {
     setKeyError('')
@@ -365,8 +550,21 @@ export function AgentPanel({
           </div>
         )}
 
-        {lines.map((line) =>
-          line.role === 'user' ? (
+        {lines.map((line) => {
+          if (line.role === 'approval') {
+            return (
+              <WriteApprovalCard
+                key={line.id}
+                request={line.request}
+                status={line.status}
+                remember={rememberApproval}
+                busy={approvalBusy}
+                onToggleRemember={setRememberApproval}
+                onRespond={(allowed) => void respondApproval(line.id, allowed)}
+              />
+            )
+          }
+          return line.role === 'user' ? (
             <div key={line.id} className="agent-msg is-user">
               <div className="agent-bubble">{line.text}</div>
             </div>
@@ -395,8 +593,8 @@ export function AgentPanel({
                 )}
               </div>
             </div>
-          ),
-        )}
+          )
+        })}
       </div>
 
       <form
@@ -444,27 +642,50 @@ export function AgentPanel({
             </button>
           )}
         </div>
-        {(terminating || toolActivity || busy || hasConversation) && (
-          <div className="agent-compose-foot">
+        <div className="agent-compose-foot">
+          <div className="agent-compose-meta">
+            <div className="agent-mode-switch" role="group" aria-label="修改权限">
+              <span className="agent-mode-label">修改权限</span>
+              <button
+                type="button"
+                className={writeMode === 'manual' ? 'agent-mode-btn is-active' : 'agent-mode-btn'}
+                title="每次修改页面前先询问"
+                aria-pressed={writeMode === 'manual'}
+                disabled={terminating}
+                onClick={() => void changeWriteMode('manual')}
+              >
+                manual
+              </button>
+              <button
+                type="button"
+                className={writeMode === 'auto' ? 'agent-mode-btn is-active' : 'agent-mode-btn'}
+                title="自动允许修改页面，不再询问"
+                aria-pressed={writeMode === 'auto'}
+                disabled={terminating}
+                onClick={() => void changeWriteMode('auto')}
+              >
+                auto
+              </button>
+            </div>
             {(terminating || toolActivity || busy) && (
               <p className="agent-compose-hint">
                 {terminating ? '正在终止对话…' : toolActivity ? toolActivity : '正在回复…'}
               </p>
             )}
-            {hasConversation && (
-              <button
-                type="button"
-                className="agent-terminate"
-                title="终止当前对话并清空聊天记录"
-                disabled={terminating}
-                onClick={() => void terminate()}
-              >
-                <CircleStop size={12} strokeWidth={1.9} />
-                {terminating ? '正在终止…' : '终止对话'}
-              </button>
-            )}
           </div>
-        )}
+          {hasConversation && (
+            <button
+              type="button"
+              className="agent-terminate"
+              title="终止当前对话并清空聊天记录"
+              disabled={terminating}
+              onClick={() => void terminate()}
+            >
+              <CircleStop size={12} strokeWidth={1.9} />
+              {terminating ? '正在终止…' : '终止对话'}
+            </button>
+          )}
+        </div>
       </form>
     </aside>
   )

@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { composePage, splitPage, titleFromFileName } from '../src/lib/pageTitle'
+import { assertInsideRootReal, isInsideRoot, pathKey } from './pathSafety'
+
+export { isInsideRoot }
 
 export type DocumentSource = 'editor' | 'agent' | 'mcp' | 'cli' | 'api'
 
@@ -66,18 +69,6 @@ export function configureDocumentService(next: Partial<DocumentHooks>) {
   hooks = { ...hooks, ...next }
 }
 
-function pathKey(target: string) {
-  const resolved = path.resolve(target)
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
-}
-
-export function isInsideRoot(target: string, root: string) {
-  const resolved = path.resolve(target)
-  const base = path.resolve(root)
-  const rel = path.relative(base, resolved)
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
-}
-
 export function toRelativePath(root: string, target: string) {
   return path.relative(root, target).split(path.sep).join('/')
 }
@@ -133,6 +124,7 @@ export async function listWorkspacePageFiles(root: string, limit = 1200): Promis
     for (const entry of entries) {
       if (files.length >= limit) return
       if (entry.name.startsWith('.')) continue
+      if (entry.isSymbolicLink()) continue
       const full = path.join(dir, entry.name)
       if (entry.isDirectory()) await walk(full)
       else if (entry.isFile() && /\.md$/i.test(entry.name)) files.push(full)
@@ -157,6 +149,7 @@ export async function readPage(
   options: { allowMissingMarkdownExtension?: boolean } = {},
 ): Promise<PageDocument> {
   const target = resolveWorkspaceTarget(root, pagePath, options.allowMissingMarkdownExtension !== false)
+  await assertInsideRootReal(target, root, '路径必须位于当前工作区内')
   return buildDocument(root, target)
 }
 
@@ -246,6 +239,8 @@ export async function createPage(
     .then(() => true)
     .catch(() => false)
   if (exists) throw new Error(`页面已存在：${toRelativePath(root, target)}`)
+  await assertInsideRootReal(path.dirname(target), root, '路径必须位于当前工作区内')
+  await assertInsideRootReal(target, root, '路径必须位于当前工作区内')
 
   const title = input.title?.trim() || titleFromFileName(path.basename(target))
   const content =
@@ -270,6 +265,7 @@ export async function writePage(
 ): Promise<PageDocument> {
   const source = options.source ?? 'api'
   const target = resolveWorkspaceTarget(root, pagePath, true)
+  await assertInsideRootReal(target, root, '路径必须位于当前工作区内')
   let current: string | null = null
   try {
     current = await readTextFile(target)
@@ -360,6 +356,7 @@ export async function deletePage(
   pagePath: string,
 ): Promise<void> {
   const target = resolveWorkspaceTarget(root, pagePath, true)
+  await assertInsideRootReal(target, root, '路径必须位于当前工作区内')
   await fs.rm(target, { force: true })
   await hooks.notifyTree()
 }

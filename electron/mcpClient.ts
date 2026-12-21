@@ -19,7 +19,9 @@ import {
   readMcpConfig,
   workspaceMcpConfigPath,
   writeMcpConfig,
+  type McpConfigFile,
 } from './mcpConfig'
+import { getMcpTrustDecision, mcpConfigHash, setMcpTrustDecision } from './mcpTrust'
 
 type LiveTool = {
   name: string
@@ -43,14 +45,22 @@ type PermissionRequest = {
   argsPreview: string
 }
 
+export type WorkspaceTrustRequest = {
+  root: string
+  hash: string
+  servers: McpServerConfig[]
+}
+
 type McpClientHooks = {
   requestPermission: (request: PermissionRequest) => Promise<boolean>
+  requestWorkspaceTrust: (request: WorkspaceTrustRequest) => Promise<boolean>
   onStatusChanged: () => void
   onToolActivity: (activity: AgentToolActivity) => void
 }
 
 let hooks: McpClientHooks = {
   requestPermission: async () => false,
+  requestWorkspaceTrust: async () => false,
   onStatusChanged: () => {},
   onToolActivity: () => {},
 }
@@ -63,6 +73,7 @@ let liveServers = new Map<string, LiveServer>()
 let currentRoot: string | null = null
 let configError: string | null = null
 let reloadEpoch = 0
+let currentTrusted = true
 
 function notify() {
   hooks.onStatusChanged()
@@ -108,7 +119,10 @@ async function closeServer(server: LiveServer) {
   }
 }
 
-export async function reloadMcpServers(root: string | null): Promise<McpStatus> {
+export async function reloadMcpServers(
+  root: string | null,
+  options: { promptUntrusted?: boolean } = {},
+): Promise<McpStatus> {
   const epoch = ++reloadEpoch
   currentRoot = root ? path.resolve(root) : null
   configError = null
@@ -137,9 +151,32 @@ export async function reloadMcpServers(root: string | null): Promise<McpStatus> 
     tools: [],
   }))
   for (const entry of entries) liveServers.set(entry.config.id, entry)
+
+  const enabledServers = config.servers.filter((server) => server.enabled)
+  const configHash = mcpConfigHash(config.servers)
+  let trusted = true
+  if (currentRoot && enabledServers.length > 0) {
+    let decision = await getMcpTrustDecision(currentRoot, configHash)
+    if (epoch !== reloadEpoch) return getMcpStatus()
+    if (!decision && options.promptUntrusted) {
+      const allowed = await hooks.requestWorkspaceTrust({
+        root: currentRoot,
+        hash: configHash,
+        servers: enabledServers,
+      })
+      if (epoch !== reloadEpoch) return getMcpStatus()
+      decision = allowed ? 'trusted' : 'rejected'
+      await setMcpTrustDecision(currentRoot, configHash, decision)
+      if (epoch !== reloadEpoch) return getMcpStatus()
+    }
+    trusted = decision === 'trusted'
+  }
+  currentTrusted = trusted
   notify()
+  if (!trusted) return getMcpStatus()
 
   const connectOne = async (entry: LiveServer) => {
+    if (epoch !== reloadEpoch) return
     if (!entry.config.enabled) return
     entry.state = 'connecting'
     entry.error = null
@@ -235,6 +272,7 @@ function getMcpStatusSync(permissions: Record<string, McpToolPermission>): McpSt
     servers,
     configPath: currentRoot ? workspaceMcpConfigPath(currentRoot) : null,
     error: configError,
+    trusted: currentTrusted,
   }
 }
 
@@ -248,6 +286,10 @@ export async function getMcpStatus(): Promise<McpStatus> {
   return getMcpStatusSync(permissions)
 }
 
+async function trustSavedConfig(root: string, config: McpConfigFile) {
+  await setMcpTrustDecision(root, mcpConfigHash(config.servers), 'trusted')
+}
+
 export async function saveMcpServer(input: McpServerInput): Promise<McpStatus> {
   const root = currentRoot
   if (!root) throw new Error('请先打开工作区')
@@ -258,6 +300,7 @@ export async function saveMcpServer(input: McpServerInput): Promise<McpStatus> {
   if (index === -1) config.servers.push(normalized)
   else config.servers[index] = normalized
   await writeMcpConfig(root, config)
+  await trustSavedConfig(root, config)
   return reloadMcpServers(root)
 }
 
@@ -270,6 +313,7 @@ export async function removeMcpServer(serverId: string): Promise<McpStatus> {
     if (key.startsWith(`${serverId}:`)) delete config.permissions[key]
   }
   await writeMcpConfig(root, config)
+  await trustSavedConfig(root, config)
   return reloadMcpServers(root)
 }
 
@@ -281,7 +325,16 @@ export async function setMcpServerEnabled(serverId: string, enabled: boolean): P
   if (!server) return getMcpStatus()
   server.enabled = enabled
   await writeMcpConfig(root, config)
+  await trustSavedConfig(root, config)
   return reloadMcpServers(root)
+}
+
+export async function trustMcpWorkspace(root: string): Promise<McpStatus> {
+  const resolved = path.resolve(root)
+  currentRoot = resolved
+  const config = await readMcpConfig(resolved)
+  await trustSavedConfig(resolved, config)
+  return reloadMcpServers(resolved)
 }
 
 export async function setMcpToolPermission(

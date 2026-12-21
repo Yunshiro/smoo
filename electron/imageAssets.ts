@@ -3,6 +3,11 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { shell } from 'electron'
 import type { ImageAsset, ImageAssetReference, ImageAssetScan, ImageTrashResult } from './types'
+import {
+  isInsideRoot,
+  isInsideRootReal,
+  resolveRealPathAllowMissing,
+} from './pathSafety'
 
 const imageTypes: Record<string, string> = {
   '.png': 'image/png',
@@ -51,10 +56,11 @@ function pageTitleOf(content: string, relativePath: string) {
 
 async function collectManagedImages(root: string) {
   const dir = path.join(root, '.smoo', 'images')
+  if (!(await isInsideRootReal(dir, root))) return []
   const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
   const images: Array<{ absolute: string; name: string; size: number; mtimeMs: number }> = []
   for (const entry of entries) {
-    if (!entry.isFile()) continue
+    if (!entry.isFile() || entry.isSymbolicLink()) continue
     const absolute = path.join(dir, entry.name)
     if (!imageTypes[path.extname(entry.name).toLowerCase()]) continue
     const stat = await fs.stat(absolute).catch(() => null)
@@ -137,6 +143,7 @@ export async function trashUnusedImages(root: string, requested: string[]): Prom
     if (image.references.length === 0) unused.set(pathKey(image.path), image.path)
   }
   const managedDir = pathKey(path.join(root, '.smoo', 'images'))
+  const realManagedDir = pathKey(await resolveRealPathAllowMissing(path.join(root, '.smoo', 'images')))
   const result: ImageTrashResult = { removed: [], skipped: [], errors: [] }
   const seen = new Set<string>()
   for (const raw of requested) {
@@ -146,7 +153,13 @@ export async function trashUnusedImages(root: string, requested: string[]): Prom
     const resolved = path.resolve(raw)
     const resolvedKey = pathKey(resolved)
     const parentKey = pathKey(path.dirname(resolved))
-    if (parentKey !== managedDir || !unused.has(resolvedKey)) {
+    const realResolved = await resolveRealPathAllowMissing(resolved).catch(() => '')
+    const realParentKey = realResolved ? pathKey(path.dirname(realResolved)) : ''
+    if (
+      parentKey !== managedDir ||
+      realParentKey !== realManagedDir ||
+      !unused.has(resolvedKey)
+    ) {
       result.skipped.push(raw)
       continue
     }
@@ -172,13 +185,19 @@ export async function readWorkspaceImage(root: string, pagePath: string, src: st
     throw new Error('只能读取工作区里的本地图片')
   }
   const absolute = path.resolve(path.dirname(pagePath), decodeURIComponent(src))
-  const relative = path.relative(root, absolute)
-  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+  if (!isInsideRoot(absolute, root)) {
+    throw new Error('图片不在当前工作区内')
+  }
+  const [realRoot, realAbsolute] = await Promise.all([
+    resolveRealPathAllowMissing(root),
+    resolveRealPathAllowMissing(absolute),
+  ])
+  if (!isInsideRoot(realAbsolute, realRoot)) {
     throw new Error('图片不在当前工作区内')
   }
   const mime = imageMimeForPath(absolute)
   if (!mime) throw new Error('不支持读取这种图片格式')
-  const bytes = await fs.readFile(absolute)
+  const bytes = await fs.readFile(realAbsolute)
   return { bytes: new Uint8Array(bytes), mime }
 }
 
