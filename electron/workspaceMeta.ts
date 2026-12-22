@@ -6,6 +6,7 @@ import {
   WORKSPACE_CONFIG_FILES,
 } from './workspaceConfig'
 import { assertInsideRootReal } from './pathSafety'
+import { validateContextWindowOverride } from './modelContext'
 
 export const workspaceMetaDir = '.smoo'
 
@@ -50,12 +51,15 @@ export type StoredAgent = {
   apiKey: string
   baseUrl: string
   model: string
+  /** Manual context window override in tokens; omit to auto-detect. */
+  contextWindow?: number
 }
 
 export type AgentConfigInput = {
   apiKey: string
   baseUrl: string
   model: string
+  contextWindow?: number | null
 }
 
 export function normalizeBaseUrl(input: string) {
@@ -90,14 +94,29 @@ async function readConfig(root: string): Promise<Record<string, unknown>> {
 
 function storedFrom(value: unknown): StoredAgent | null {
   if (!value || typeof value !== 'object') return null
-  const agent = value as { apiKey?: unknown; baseUrl?: unknown; model?: unknown }
+  const agent = value as {
+    apiKey?: unknown
+    baseUrl?: unknown
+    model?: unknown
+    contextWindow?: unknown
+  }
   if (typeof agent.apiKey !== 'string' || !agent.apiKey.trim()) return null
   if (typeof agent.baseUrl !== 'string' || !agent.baseUrl.trim()) return null
   if (typeof agent.model !== 'string' || !agent.model.trim()) return null
+  let contextWindow: number | undefined
+  if (agent.contextWindow !== undefined && agent.contextWindow !== null) {
+    try {
+      const parsed = validateContextWindowOverride(agent.contextWindow)
+      if (parsed !== null) contextWindow = parsed
+    } catch {
+      // Ignore an invalid persisted override and fall back to auto-detection.
+    }
+  }
   return {
     apiKey: agent.apiKey.trim(),
     baseUrl: normalizeBaseUrl(agent.baseUrl),
     model: agent.model.trim(),
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
   }
 }
 
@@ -113,7 +132,19 @@ export async function writeStoredAgent(root: string, input: AgentConfigInput) {
   if (!apiKey) throw new Error('请填写 API Key')
   const model = input.model.trim()
   if (!model) throw new Error('请填写模型')
-  const stored: StoredAgent = { apiKey, baseUrl: normalizeBaseUrl(input.baseUrl), model }
+  let contextWindow = existing?.contextWindow
+  if (input.contextWindow === null) {
+    contextWindow = undefined
+  } else if (input.contextWindow !== undefined) {
+    const parsed = validateContextWindowOverride(input.contextWindow)
+    contextWindow = parsed === null ? undefined : parsed
+  }
+  const stored: StoredAgent = {
+    apiKey,
+    baseUrl: normalizeBaseUrl(input.baseUrl),
+    model,
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
+  }
   const config = await readConfig(root)
   config.version = 1
   config.agent = stored

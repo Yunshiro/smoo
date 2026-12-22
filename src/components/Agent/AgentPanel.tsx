@@ -1,30 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, Check, CircleStop, FileText, Plug, Sparkles, Square, X } from 'lucide-react'
+import { ArrowUp, Check, FileText, Plug, Sparkles, Square, Trash2, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type {
+  AgentChatLine,
+  AgentContextSnapshot,
   AgentStatus,
   AgentWriteApprovalRequest,
   AgentWriteApprovalStatus,
   AgentWriteMode,
 } from '../../../electron/types'
+import { ConfirmDialog } from '../ConfirmDialog'
 import { useToast } from '../Toast/Toast'
 import './AgentPanel.css'
 
-type ChatLine =
-  | {
-      id: string
-      role: 'user' | 'agent'
-      text: string
-      error?: boolean
-      stopped?: boolean
-    }
-  | {
-      id: string
-      role: 'approval'
-      request: AgentWriteApprovalRequest
-      status: 'pending' | AgentWriteApprovalStatus
-    }
+type ChatLine = AgentChatLine
+
+function formatTokenCount(value: number) {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
+  if (value >= 1000) return `${(value / 1000).toFixed(value >= 100_000 ? 0 : 1).replace(/\.0$/, '')}k`
+  return String(value)
+}
+
+function contextSourceLabel(context: AgentContextSnapshot) {
+  if (context.contextWindowSource === 'manual') return '手动设置'
+  if (context.contextWindowSource === 'model') return '按模型识别'
+  return '默认兜底'
+}
 
 function WriteApprovalCard({
   request,
@@ -146,19 +148,29 @@ export function AgentPanel({
   const [baseUrl, setBaseUrl] = useState('')
   const [model, setModel] = useState('')
   const [keyDraft, setKeyDraft] = useState('')
+  const [contextWindowDraft, setContextWindowDraft] = useState('')
   const [lines, setLines] = useState<ChatLine[]>([])
-  const [status, setStatus] = useState<AgentStatus>({ configured: false, baseUrl: null, model: null })
+  const [context, setContext] = useState<AgentContextSnapshot | null>(null)
+  const [contextOpen, setContextOpen] = useState(false)
+  const [status, setStatus] = useState<AgentStatus>({
+    configured: false,
+    baseUrl: null,
+    model: null,
+    contextWindow: null,
+  })
   const [writeMode, setWriteMode] = useState<AgentWriteMode>('manual')
   const [replacing, setReplacing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [streamingId, setStreamingId] = useState<string | null>(null)
-  const [terminating, setTerminating] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const [confirmingClear, setConfirmingClear] = useState(false)
   const [toolActivity, setToolActivity] = useState<string | null>(null)
   const [keyError, setKeyError] = useState('')
   const [rememberApproval, setRememberApproval] = useState(false)
   const [approvalBusy, setApprovalBusy] = useState(false)
   const logRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const contextWrapRef = useRef<HTMLDivElement>(null)
   const requestSeqRef = useRef(0)
   const activeRunIdsRef = useRef(new Set<string>())
   const consumedPromptRef = useRef<number | null>(null)
@@ -186,14 +198,22 @@ export function AgentPanel({
 
   useEffect(() => {
     let cancelled = false
+    let loadGeneration = 0
     const load = async () => {
-      const [next, mode] = await Promise.all([
-        window.smoo.agentStatus(),
-        window.smoo.agentWriteMode(),
-      ])
-      if (!cancelled) {
+      const generation = ++loadGeneration
+      try {
+        const [next, mode, history] = await Promise.all([
+          window.smoo.agentStatus(),
+          window.smoo.agentWriteMode(),
+          window.smoo.agentHistory(),
+        ])
+        if (cancelled || generation !== loadGeneration) return
         setStatus(next)
         setWriteMode(mode)
+        setLines(history.lines)
+        setContext(history.context)
+      } catch {
+        // Keep the panel usable even if the session file cannot be read.
       }
     }
     void load()
@@ -222,6 +242,9 @@ export function AgentPanel({
       )
       setApprovalBusy(false)
     })
+    const offContext = window.smoo.onAgentContext((next) => {
+      if (!cancelled) setContext(next)
+    })
     void window.smoo
       .pendingAgentWritePermission()
       .then((request) => {
@@ -233,14 +256,18 @@ export function AgentPanel({
       requestSeqRef.current += 1
       activeRunIdsRef.current.clear()
       setLines([])
+      setContext(null)
+      setContextOpen(false)
+      setConfirmingClear(false)
       setReplacing(false)
       setBaseUrl('')
       setModel('')
       setKeyDraft('')
+      setContextWindowDraft('')
       setKeyError('')
       setBusy(false)
       setStreamingId(null)
-      setTerminating(false)
+      setClearing(false)
       setToolActivity(null)
       setRememberApproval(false)
       setApprovalBusy(false)
@@ -305,6 +332,7 @@ export function AgentPanel({
       offMode()
       offPermission()
       offResolved()
+      offContext()
       offWorkspace()
       offTool()
       offStream()
@@ -339,20 +367,55 @@ export function AgentPanel({
     }
   }
 
+  useEffect(() => {
+    if (!contextOpen) return
+    const close = (event: PointerEvent) => {
+      if (!contextWrapRef.current?.contains(event.target as Node)) setContextOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setContextOpen(false)
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [contextOpen])
+
   const saveKey = async () => {
     setKeyError('')
+    const rawContextWindow = contextWindowDraft.trim()
+    let contextWindow: number | null = null
+    if (rawContextWindow) {
+      const parsed = Number(rawContextWindow)
+      if (!Number.isFinite(parsed) || !Number.isInteger(parsed)) {
+        setKeyError('上下文长度需要是整数')
+        return
+      }
+      contextWindow = parsed
+    }
     try {
       const next = await window.smoo.saveAgentKey({
         baseUrl: baseUrl.trim(),
         model: model.trim(),
         apiKey: keyDraft.trim(),
+        contextWindow,
       })
       setStatus(next)
       setKeyDraft('')
       setReplacing(false)
       requestSeqRef.current += 1
       activeRunIdsRef.current.clear()
-      setLines([])
+      if (streamingId) {
+        setLines((current) =>
+          current.map((line) =>
+            line.role === 'agent' && line.id === streamingId && !line.text
+              ? { ...line, interrupted: true }
+              : line,
+          ),
+        )
+      }
       setBusy(false)
       setStreamingId(null)
     } catch (error) {
@@ -367,7 +430,7 @@ export function AgentPanel({
 
   const send = (override?: string) => {
     const text = (override ?? draft).trim()
-    if (!text || busy || !status.configured || replacing || terminating) return
+    if (!text || busy || !status.configured || replacing || clearing) return
     const requestSeq = ++requestSeqRef.current
     setDraft('')
     setBusy(true)
@@ -391,39 +454,45 @@ export function AgentPanel({
       })
   }
 
-  const terminate = async () => {
-    if (terminating || !hasConversation) return
-    setTerminating(true)
+  const clearConversation = async () => {
+    if (clearing) return
+    setClearing(true)
     requestSeqRef.current += 1
+    activeRunIdsRef.current.clear()
     try {
-      await window.smoo.terminateAgent()
-      activeRunIdsRef.current.clear()
-      setLines([])
+      const history = await window.smoo.clearAgentConversation()
+      setLines(history.lines)
+      setContext(history.context)
       setBusy(false)
       setStreamingId(null)
       setToolActivity(null)
-      notify('已终止当前对话', 'success')
+      setConfirmingClear(false)
+      setRememberApproval(false)
+      setApprovalBusy(false)
+      setContextOpen(false)
+      notify('已清空当前对话', 'success')
       textareaRef.current?.focus()
     } catch (error) {
-      notify(error instanceof Error ? error.message : '终止对话失败', 'error')
+      notify(error instanceof Error ? error.message : '清空对话失败', 'error')
     } finally {
-      setTerminating(false)
+      setClearing(false)
     }
   }
 
   useEffect(() => {
     if (!promptRequest || consumedPromptRef.current === promptRequest.key) return
-    if (!status.configured || replacing || busy || terminating) return
+    if (!status.configured || replacing || busy || clearing) return
     consumedPromptRef.current = promptRequest.key
     send(promptRequest.text)
     onPromptRequestHandledRef.current?.()
     // The prompt is consumed once the panel is ready and not busy.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [promptRequest, status.configured, replacing, busy, terminating])
+  }, [promptRequest, status.configured, replacing, busy, clearing])
 
   const startReplacing = () => {
     setBaseUrl(status.baseUrl ?? '')
     setModel(status.model ?? '')
+    setContextWindowDraft(status.contextWindow === null ? '' : String(status.contextWindow))
     setKeyDraft('')
     setKeyError('')
     setReplacing(true)
@@ -442,6 +511,52 @@ export function AgentPanel({
           </div>
         </div>
         <div className="agent-head-actions">
+          {status.configured && context && (
+            <div className="agent-context-wrap" ref={contextWrapRef}>
+              <button
+                type="button"
+                className={`agent-context-trigger${context.percent >= 75 ? ' is-high' : ''}`}
+                title={`上下文占用 ${context.percent}%（${formatTokenCount(context.usedTokens)} / ${formatTokenCount(context.contextWindow)} tokens）`}
+                aria-label={`上下文占用 ${context.percent}%`}
+                aria-expanded={contextOpen}
+                onClick={() => setContextOpen((open) => !open)}
+              >
+                <svg className="agent-context-ring" viewBox="0 0 20 20" aria-hidden>
+                  <circle className="agent-context-track" cx="10" cy="10" r="7.5" />
+                  <circle
+                    className="agent-context-value"
+                    cx="10"
+                    cy="10"
+                    r="7.5"
+                    pathLength={100}
+                    strokeDasharray={100}
+                    strokeDashoffset={100 - Math.min(100, Math.max(0, context.percent))}
+                  />
+                </svg>
+                <span className="agent-context-percent">{context.percent}%</span>
+              </button>
+              {contextOpen && (
+                <div className="agent-context-popover" role="group" aria-label="上下文占用详情">
+                  <div className="agent-context-popover-title">上下文占用</div>
+                  <div className="agent-context-numbers">
+                    <strong>{context.percent}%</strong>
+                    <span>
+                      {formatTokenCount(context.usedTokens)} / {formatTokenCount(context.contextWindow)} tokens
+                    </span>
+                  </div>
+                  <div className="agent-context-bar" aria-hidden>
+                    <span style={{ width: `${Math.min(100, Math.max(0, context.percent))}%` }} />
+                  </div>
+                  <p>
+                    模型窗口：{formatTokenCount(context.contextWindow)}（
+                    {contextSourceLabel(context)}）
+                  </p>
+                  <p>统计方式：{context.source === 'usage' ? '模型返回用量' : '本地估算'}</p>
+                  {context.compacted && <p>较早的对话已压缩为摘要</p>}
+                </div>
+              )}
+            </div>
+          )}
           {status.configured && !replacing && (
             <button
               type="button"
@@ -504,6 +619,17 @@ export function AgentPanel({
                 autoComplete="off"
                 placeholder={status.configured ? '留空则不更换' : 'sk-...'}
                 onChange={(event) => setKeyDraft(event.target.value)}
+              />
+            </label>
+            <label>
+              上下文长度（可选）
+              <input
+                value={contextWindowDraft}
+                inputMode="numeric"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="留空自动识别，未知模型按 32768"
+                onChange={(event) => setContextWindowDraft(event.target.value)}
               />
             </label>
             {keyError && <p className="agent-key-error">{keyError}</p>}
@@ -583,7 +709,16 @@ export function AgentPanel({
                     {line.stopped && (
                       <span className="agent-stopped-note">已停止生成</span>
                     )}
+                    {line.interrupted && (
+                      <span className="agent-stopped-note">上次回复已中断</span>
+                    )}
                   </>
+                ) : line.interrupted ? (
+                  <span className="agent-stopped-note">上次回复已中断</span>
+                ) : line.stopped ? (
+                  <span className="agent-stopped-note">已停止生成</span>
+                ) : line.id !== streamingId ? (
+                  <span className="agent-stopped-note">没有收到回复</span>
                 ) : (
                   <span className="typing-dots" aria-label="正在思考">
                     <span />
@@ -611,7 +746,7 @@ export function AgentPanel({
             onChange={(event) => setDraft(event.target.value)}
             placeholder={status.configured ? '描述你想让 Agent 做什么…' : '先保存接口配置'}
             rows={1}
-            disabled={!status.configured || replacing || terminating}
+            disabled={!status.configured || replacing || clearing}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault()
@@ -625,7 +760,7 @@ export function AgentPanel({
               className="agent-send is-stop"
               title="停止生成"
               aria-label="停止生成"
-              disabled={terminating}
+              disabled={clearing}
               onClick={() => void window.smoo.abortAgent().catch(() => {})}
             >
               <Square size={11} fill="currentColor" />
@@ -636,7 +771,7 @@ export function AgentPanel({
               className="agent-send"
               title="发送 (Enter)"
               aria-label="发送"
-              disabled={!status.configured || replacing || terminating || busy || !draft.trim()}
+              disabled={!status.configured || replacing || clearing || busy || !draft.trim()}
             >
               <ArrowUp size={16} strokeWidth={2.2} />
             </button>
@@ -651,7 +786,7 @@ export function AgentPanel({
                 className={writeMode === 'manual' ? 'agent-mode-btn is-active' : 'agent-mode-btn'}
                 title="每次修改页面前先询问"
                 aria-pressed={writeMode === 'manual'}
-                disabled={terminating}
+                disabled={clearing}
                 onClick={() => void changeWriteMode('manual')}
               >
                 manual
@@ -661,15 +796,15 @@ export function AgentPanel({
                 className={writeMode === 'auto' ? 'agent-mode-btn is-active' : 'agent-mode-btn'}
                 title="自动允许修改页面，不再询问"
                 aria-pressed={writeMode === 'auto'}
-                disabled={terminating}
+                disabled={clearing}
                 onClick={() => void changeWriteMode('auto')}
               >
                 auto
               </button>
             </div>
-            {(terminating || toolActivity || busy) && (
+            {(clearing || toolActivity || busy) && (
               <p className="agent-compose-hint">
-                {terminating ? '正在终止对话…' : toolActivity ? toolActivity : '正在回复…'}
+                {clearing ? '正在清空对话…' : toolActivity ? toolActivity : '正在回复…'}
               </p>
             )}
           </div>
@@ -677,16 +812,26 @@ export function AgentPanel({
             <button
               type="button"
               className="agent-terminate"
-              title="终止当前对话并清空聊天记录"
-              disabled={terminating}
-              onClick={() => void terminate()}
+              title="清空当前工作区的聊天记录和上下文"
+              disabled={clearing || busy}
+              onClick={() => setConfirmingClear(true)}
             >
-              <CircleStop size={12} strokeWidth={1.9} />
-              {terminating ? '正在终止…' : '终止对话'}
+              <Trash2 size={12} strokeWidth={1.9} />
+              {clearing ? '正在清空…' : '清空对话'}
             </button>
           )}
         </div>
       </form>
+      <ConfirmDialog
+        open={confirmingClear}
+        title="清空当前对话？"
+        message="将删除当前工作区保存的聊天记录和上下文，且无法恢复。"
+        confirmLabel={clearing ? '正在清空…' : '清空对话'}
+        onCancel={() => {
+          if (!clearing) setConfirmingClear(false)
+        }}
+        onConfirm={() => void clearConversation()}
+      />
     </aside>
   )
 }

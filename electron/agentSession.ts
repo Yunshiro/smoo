@@ -1,10 +1,36 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { Agent, type AgentTool } from '@earendil-works/pi-agent-core'
-import { type Model } from '@earendil-works/pi-ai'
+import { Agent, type AgentMessage, type AgentTool } from '@earendil-works/pi-agent-core'
+import { getCurrentSystemMessage, normalizeContext, type Model } from '@earendil-works/pi-ai'
 import { streamSimple } from '@earendil-works/pi-ai/api/openai-completions'
 import { obj, opt, str } from '@earendil-works/pi-schema'
-import type { AgentStreamEvent, GitStatus } from './types'
+import type {
+  AgentContextSnapshot,
+  AgentHistory,
+  AgentStreamEvent,
+  GitStatus,
+} from './types'
+import {
+  assistantUsageTokens,
+  CONTEXT_COMPACT_THRESHOLD,
+  CONTEXT_RECENT_BUDGET_RATIO,
+  estimateContextTokens,
+  estimateTextTokens,
+  messageContentText,
+  selectCompactionPlan,
+  splitMessageGroups,
+  SUMMARY_PREFIX,
+  transcriptLine,
+} from './agentContext'
+import {
+  appendAgentSessionEvent,
+  clearAgentSessionLog,
+  nowIso,
+  readAgentSession,
+  type AgentSessionEvent,
+  type ParsedAgentSession,
+} from './agentSessionStore'
+import { resolveContextWindow } from './modelContext'
 import { readStoredAgent, type StoredAgent } from './workspaceMeta'
 import {
   DocumentConflictError,
@@ -51,6 +77,12 @@ type LiveSession = {
   root: string
   apiKey: string
   baseUrl: string
+  contextWindowOverride: number | null
+  contextWindow: number
+  compacted: boolean
+  lastActualTokens: number | null
+  compactionAbort: AbortController | null
+  backgroundCompaction: Promise<void> | null
   agent: Agent
   onPage?: (filePath: string) => void
 }
@@ -61,6 +93,82 @@ let running = false
 let activeRunId: string | null = null
 let abortedByUser = false
 let runEpoch = 0
+
+const SUMMARY_SYSTEM_PROMPT = [
+  '你是 Smoo 的对话上下文压缩助手。',
+  '请把较早的对话压缩成简洁、信息密度高的中文摘要。',
+  '保留用户目标、偏好与约束、已确认的事实和决定、涉及的文件路径或页面标题、关键修改、未完成事项和待解决问题。',
+  '不要编造，不要输出客套话。',
+].join('\n')
+
+function contextSnapshot(
+  stored: StoredAgent | null,
+  usedTokens: number,
+  source: 'usage' | 'estimate',
+  compacted: boolean,
+): AgentContextSnapshot {
+  const resolution = resolveContextWindow(stored?.model ?? '', stored?.contextWindow ?? null)
+  const safeUsed = Math.max(0, Math.round(usedTokens))
+  const percent =
+    resolution.contextWindow > 0
+      ? Math.min(100, Math.max(0, Math.round((safeUsed / resolution.contextWindow) * 100)))
+      : 0
+  return {
+    usedTokens: safeUsed,
+    contextWindow: resolution.contextWindow,
+    percent,
+    source,
+    contextWindowSource: resolution.source,
+    compacted,
+  }
+}
+
+function emptyHistory(context: AgentContextSnapshot): AgentHistory {
+  return { lines: [], context }
+}
+
+export async function getAgentHistory(root: string | null): Promise<AgentHistory> {
+  let stored: StoredAgent | null = null
+  if (root) {
+    try {
+      stored = await readStoredAgent(root)
+    } catch {
+      stored = null
+    }
+  }
+  if (!root) return emptyHistory(contextSnapshot(null, 0, 'estimate', false))
+  let parsed: ParsedAgentSession
+  try {
+    parsed = await readAgentSession(root)
+  } catch {
+    parsed = { lines: [], messages: [], compacted: false, lastContext: null }
+  }
+  const fallbackUsed = parsed.messages.length > 0 ? estimateContextTokens(parsed.messages) : 0
+  const used = parsed.lastContext?.usedTokens ?? fallbackUsed
+  const source = parsed.lastContext?.source ?? 'estimate'
+  return {
+    lines: parsed.lines,
+    context: contextSnapshot(stored, used, source, parsed.compacted),
+  }
+}
+
+export async function getAgentContext(root: string | null): Promise<AgentContextSnapshot> {
+  return (await getAgentHistory(root)).context
+}
+
+export async function clearAgentConversation(root: string | null): Promise<AgentHistory> {
+  resetAgentSession()
+  if (root) await clearAgentSessionLog(root).catch(() => {})
+  let stored: StoredAgent | null = null
+  if (root) {
+    try {
+      stored = await readStoredAgent(root)
+    } catch {
+      stored = null
+    }
+  }
+  return emptyHistory(contextSnapshot(stored, 0, 'estimate', false))
+}
 
 function textResult(text: string, isError = false) {
   return {
@@ -368,6 +476,7 @@ function gitTools(root: string, requestPermission: GitPermissionRequester): Agen
 
 function endpointModel(stored: StoredAgent): Model<'openai-completions'> {
   const official = stored.baseUrl.includes('api.openai.com')
+  const resolution = resolveContextWindow(stored.model, stored.contextWindow)
   return {
     id: stored.model,
     name: stored.model,
@@ -377,8 +486,8 @@ function endpointModel(stored: StoredAgent): Model<'openai-completions'> {
     reasoning: false,
     input: ['text'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: 128_000,
-    maxTokens: 8192,
+    contextWindow: resolution.contextWindow,
+    maxTokens: Math.min(8192, Math.max(512, Math.floor(resolution.contextWindow / 4))),
     compat: official
       ? undefined
       : {
@@ -416,12 +525,14 @@ async function openSession(
   requestGitPermission: GitPermissionRequester,
   requestWritePermission: AgentWritePermissionRequester,
 ) {
+  const override = stored.contextWindow ?? null
   if (
     live &&
     live.root === root &&
     live.apiKey === stored.apiKey &&
     live.baseUrl === stored.baseUrl &&
-    live.agent.state.model.id === stored.model
+    live.agent.state.model.id === stored.model &&
+    live.contextWindowOverride === override
   ) {
     live.agent.state.tools = await buildTools(
       root,
@@ -431,26 +542,49 @@ async function openSession(
     )
     return live.agent
   }
+
+  const persisted = await readAgentSession(root).catch(
+    (): ParsedAgentSession => ({ lines: [], messages: [], compacted: false, lastContext: null }),
+  )
   const model = endpointModel(stored)
+  const resolution = resolveContextWindow(stored.model, stored.contextWindow)
   const tools = await buildTools(root, notify, requestGitPermission, requestWritePermission)
+  const initialMessages = persisted.messages.filter((message) => message.role !== 'system')
   const agent = new Agent({
     initialState: {
       systemPrompt,
       model,
       tools,
+      ...(initialMessages.length > 0 ? { messages: initialMessages } : {}),
     },
     streamFn: (nextModel, context, options) =>
       streamSimple(nextModel as Model<'openai-completions'>, context, options),
     getApiKey: () => live?.apiKey,
     identity: { userAgent: { custom: 'smoo' }, attribution: null },
   })
-  live = { root, apiKey: stored.apiKey, baseUrl: stored.baseUrl, agent, onPage: undefined }
+  live = {
+    root,
+    apiKey: stored.apiKey,
+    baseUrl: stored.baseUrl,
+    contextWindowOverride: override,
+    contextWindow: resolution.contextWindow,
+    compacted: persisted.compacted,
+    lastActualTokens:
+      persisted.lastContext?.source === 'usage' ? persisted.lastContext.usedTokens : null,
+    compactionAbort: null,
+    backgroundCompaction: null,
+    agent,
+    onPage: undefined,
+  }
   return agent
 }
 
 export function resetAgentSession() {
   runEpoch += 1
-  if (live) live.agent.abort()
+  if (live) {
+    live.agent.abort()
+    live.compactionAbort?.abort()
+  }
   live = null
   pagePath = null
   running = false
@@ -458,14 +592,270 @@ export function resetAgentSession() {
   abortedByUser = false
 }
 
-export function terminateAgentConversation() {
-  resetAgentSession()
-}
-
 export function abortAgentRun() {
   if (!running || !activeRunId) return
   abortedByUser = true
   live?.agent.abort()
+  live?.compactionAbort?.abort()
+}
+
+function buildSummaryTranscript(messages: AgentMessage[], maxChars: number) {
+  const transcript = messages
+    .map((message) => transcriptLine(message))
+    .filter((line) => line.length > 0)
+    .join('\n\n')
+  if (transcript.length <= maxChars) return transcript
+  const headLength = Math.floor(maxChars * 0.65)
+  const tailLength = Math.max(0, maxChars - headLength)
+  const head = transcript.slice(0, headLength)
+  const tail = tailLength > 200 ? transcript.slice(-tailLength) : ''
+  return tail ? `${head}\n\n[…中间内容过长已省略…]\n\n${tail}` : `${head}\n\n[…内容过长已截断…]`
+}
+
+function fallbackSummary(messages: AgentMessage[]) {
+  const sample = messages
+    .map((message) => messageContentText(message).trim())
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 900)
+  return sample
+    ? `较早对话无法生成摘要，以下保留原始片段：\n${sample}`
+    : '较早的对话因上下文压缩被省略。'
+}
+
+async function summarizeOlderMessages(
+  model: Model<'openai-completions'>,
+  apiKey: string,
+  messages: AgentMessage[],
+  contextWindow: number,
+  signal: AbortSignal,
+) {
+  const transcript = buildSummaryTranscript(
+    messages,
+    Math.max(6000, Math.floor(contextWindow * 1.2)),
+  )
+  const stream = streamSimple(
+    model,
+    normalizeContext({
+      systemPrompt: SUMMARY_SYSTEM_PROMPT,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: `请压缩以下较早的对话内容（按时间顺序）：\n\n${transcript}`,
+            },
+          ],
+          timestamp: Date.now(),
+        },
+      ],
+    }),
+    {
+      apiKey,
+      signal,
+      maxTokens: Math.min(1200, Math.max(256, Math.floor(contextWindow / 8))),
+    },
+  )
+  const result = await stream.result()
+  if (result.stopReason === 'error' || result.stopReason === 'aborted') {
+    throw new Error(result.errorMessage || '摘要生成失败')
+  }
+  const parts: string[] = []
+  for (const block of result.content) {
+    if (block.type === 'text') parts.push(block.text)
+  }
+  const summary = parts.join('\n').trim()
+  if (!summary) throw new Error('摘要为空')
+  return summary.length > 2000 ? `${summary.slice(0, 2000)}…` : summary
+}
+
+function isTextOnlyMessage(message: AgentMessage) {
+  const content = (message as unknown as { content?: unknown }).content
+  if (!Array.isArray(content)) return false
+  return content.every(
+    (block) => Boolean(block) && typeof block === 'object' && (block as { type?: unknown }).type === 'text',
+  )
+}
+
+function combineSummaryWithRecent(summary: string, recent: AgentMessage[]): AgentMessage[] {
+  const summaryText = `${SUMMARY_PREFIX}${summary}`
+  const first = recent[0]
+  if (first && (first as unknown as { role?: unknown }).role === 'user' && isTextOnlyMessage(first)) {
+    const firstText = messageContentText(first)
+    const merged = {
+      ...(first as unknown as Record<string, unknown>),
+      content: [{ type: 'text', text: `${summaryText}\n\n${firstText}` }],
+    } as unknown as AgentMessage
+    return [merged, ...recent.slice(1)]
+  }
+  const summaryMessage = {
+    role: 'user',
+    content: [{ type: 'text', text: summaryText }],
+    timestamp: Date.now(),
+  } as unknown as AgentMessage
+  return [summaryMessage, ...recent]
+}
+
+async function maybeCompactContext(input: {
+  root: string
+  stored: StoredAgent
+  model: Model<'openai-completions'>
+  apiKey: string
+  agent: Agent
+  upcomingText: string
+  allowPromptEmbed?: boolean
+  onContext?: (snapshot: AgentContextSnapshot) => void
+}): Promise<string> {
+  const session = live
+  if (!session || session.root !== input.root) return input.upcomingText
+  const estimated =
+    Math.max(estimateContextTokens(input.agent.state.messages), session.lastActualTokens ?? 0) +
+    estimateTextTokens(input.upcomingText)
+  if (estimated < Math.floor(session.contextWindow * CONTEXT_COMPACT_THRESHOLD)) {
+    return input.upcomingText
+  }
+
+  let plan = selectCompactionPlan(
+    input.agent.state.messages,
+    Math.floor(session.contextWindow * CONTEXT_RECENT_BUDGET_RATIO),
+  )
+  let embedInPrompt = false
+  if (!plan) {
+    const groups = splitMessageGroups(input.agent.state.messages)
+    if (groups.length === 0) return input.upcomingText
+    if (groups.length >= 2 || input.allowPromptEmbed === false) return input.upcomingText
+    // A single oversized turn has no recent group to keep; compress it into the
+    // upcoming prompt so we do not send two consecutive user messages.
+    plan = { older: groups[0], recent: [], olderGroups: 1, keptGroups: 0 }
+    embedInPrompt = true
+  }
+
+  const controller = new AbortController()
+  session.compactionAbort = controller
+  let summary = ''
+  try {
+    summary = await summarizeOlderMessages(
+      input.model,
+      input.apiKey,
+      plan.older,
+      session.contextWindow,
+      controller.signal,
+    )
+  } catch (error) {
+    if (controller.signal.aborted || abortedByUser) throw new Error('已取消')
+    console.error('[agent] 生成上下文摘要失败，改用截断摘要：', error)
+    summary = fallbackSummary(plan.older)
+  } finally {
+    if (session.compactionAbort === controller) session.compactionAbort = null
+  }
+  if (controller.signal.aborted || abortedByUser) throw new Error('已取消')
+
+  let nextPrompt = input.upcomingText
+  let nextMessages: AgentMessage[]
+  if (embedInPrompt) {
+    nextPrompt = `${SUMMARY_PREFIX}${summary}\n\n${input.upcomingText}`
+    nextMessages = []
+  } else {
+    nextMessages = combineSummaryWithRecent(summary, plan.recent)
+  }
+  const systemMessage = getCurrentSystemMessage(input.agent.state.messages)
+  input.agent.state.messages = systemMessage ? [systemMessage, ...nextMessages] : nextMessages
+  session.compacted = true
+  session.lastActualTokens = null
+  try {
+    await appendAgentSessionEvent(input.root, {
+      v: 1,
+      type: 'context_reset',
+      ts: nowIso(),
+      messages: nextMessages,
+    })
+  } catch (error) {
+    console.error('[agent] 保存压缩后的上下文失败：', error)
+  }
+  if (!live || live.root !== input.root || controller.signal.aborted) return nextPrompt
+  const snapshot = contextSnapshot(
+    input.stored,
+    estimateContextTokens(input.agent.state.messages) + estimateTextTokens(nextPrompt),
+    'estimate',
+    true,
+  )
+  try {
+    await appendAgentSessionEvent(input.root, {
+      v: 1,
+      type: 'context',
+      ts: nowIso(),
+      usedTokens: snapshot.usedTokens,
+      source: snapshot.source,
+    })
+  } catch (error) {
+    console.error('[agent] 保存上下文占用失败：', error)
+  }
+  input.onContext?.(snapshot)
+  return nextPrompt
+}
+
+function startBackgroundCompaction(input: {
+  root: string
+  stored: StoredAgent
+  model: Model<'openai-completions'>
+  apiKey: string
+  agent: Agent
+  onContext?: (snapshot: AgentContextSnapshot) => void
+}) {
+  const session = live
+  if (!session || session.root !== input.root || session.backgroundCompaction) return
+  const promise = maybeCompactContext({
+    ...input,
+    upcomingText: '',
+    allowPromptEmbed: false,
+  })
+    .then(() => undefined)
+    .catch((error) => {
+      if (!(error instanceof Error) || error.message !== '已取消') {
+        console.error('[agent] 后台压缩上下文失败：', error)
+      }
+    })
+    .finally(() => {
+      if (session.backgroundCompaction === promise) session.backgroundCompaction = null
+    })
+  session.backgroundCompaction = promise
+}
+
+export async function maybeStartCompactionForRoot(input: {
+  root: string
+  notify: (filePath: string) => void
+  requestGitPermission: GitPermissionRequester
+  requestWritePermission: AgentWritePermissionRequester
+  onContext?: (snapshot: AgentContextSnapshot) => void
+}) {
+  let stored: StoredAgent | null = null
+  try {
+    stored = await readStoredAgent(input.root)
+  } catch {
+    return
+  }
+  if (!stored) return
+  if (live && live.root === input.root && live.backgroundCompaction) return
+  const snapshot = await getAgentContext(input.root)
+  if (snapshot.percent < Math.round(CONTEXT_COMPACT_THRESHOLD * 100)) return
+  if (live && live.root !== input.root) return
+  const agent = await openSession(
+    input.root,
+    stored,
+    input.notify,
+    input.requestGitPermission,
+    input.requestWritePermission,
+  )
+  if (!live || live.root !== input.root) return
+  startBackgroundCompaction({
+    root: input.root,
+    stored,
+    model: endpointModel(stored),
+    apiKey: stored.apiKey,
+    agent,
+    onContext: input.onContext,
+  })
 }
 
 export async function runAgentPrompt(input: {
@@ -474,6 +864,7 @@ export async function runAgentPrompt(input: {
   text: string
   emit: (event: AgentStreamEvent) => void
   onPage: (filePath: string) => void
+  onContext?: (snapshot: AgentContextSnapshot) => void
   requestGitPermission: GitPermissionRequester
   requestWritePermission: AgentWritePermissionRequester
 }) {
@@ -491,8 +882,68 @@ export async function runAgentPrompt(input: {
     input.emit(event)
   }
   let unsubscribe = () => {}
+  let assistantStarted = false
+  let uiText = ''
+  let storedForContext: StoredAgent | null = null
+
+  const persist = (event: AgentSessionEvent) => {
+    void appendAgentSessionEvent(input.root, event).catch((error) => {
+      console.error('[agent] 保存会话记录失败：', error)
+    })
+  }
+
+  const finishAssistant = async (
+    status: 'done' | 'stopped' | 'error',
+    errorMessage?: string,
+  ) => {
+    if (!assistantStarted) {
+      await appendAgentSessionEvent(input.root, {
+        v: 1,
+        type: 'assistant_start',
+        id,
+        ts: nowIso(),
+      }).catch((error) => console.error('[agent] 保存会话记录失败：', error))
+    }
+    let finalText = uiText
+    if (status === 'error' && errorMessage) {
+      finalText = uiText ? `${uiText}\n\n${errorMessage}` : errorMessage
+    }
+    await appendAgentSessionEvent(input.root, {
+      v: 1,
+      type: 'assistant_done',
+      id,
+      ts: nowIso(),
+      text: finalText,
+      status,
+      ...(status === 'error' ? { error: true } : {}),
+    }).catch((error) => console.error('[agent] 保存会话记录失败：', error))
+  }
+
+  const finalizeContext = async (): Promise<AgentContextSnapshot | null> => {
+    if (runEpoch !== epoch || activeRunId !== id) return null
+    if (!live || live.root !== input.root || !storedForContext) return null
+    const actual = live.lastActualTokens
+    const used = actual ?? estimateContextTokens(live.agent.state.messages)
+    const snapshot = contextSnapshot(
+      storedForContext,
+      used,
+      actual !== null ? 'usage' : 'estimate',
+      live.compacted,
+    )
+    await appendAgentSessionEvent(input.root, {
+      v: 1,
+      type: 'context',
+      ts: nowIso(),
+      usedTokens: snapshot.usedTokens,
+      source: snapshot.source,
+    }).catch((error) => console.error('[agent] 保存上下文占用失败：', error))
+    input.onContext?.(snapshot)
+    return snapshot
+  }
+
   try {
     const stored = await readStoredAgent(input.root)
+    storedForContext = stored
     if (runEpoch !== epoch || activeRunId !== id) return
     if (!stored) {
       emit({ type: 'error', id, message: '还没有填写 API Key。' })
@@ -503,6 +954,21 @@ export async function runAgentPrompt(input: {
       return
     }
     pagePath = input.pagePath
+    const where = input.pagePath
+      ? path.relative(input.root, input.pagePath).split(path.sep).join('/')
+      : ''
+    const note = where ? `当前打开的页面：${where}` : '当前没有打开页面。'
+    const promptText = `${note}\n\n${input.text}`
+
+    persist({
+      v: 1,
+      type: 'user',
+      id: randomUUID(),
+      ts: nowIso(),
+      text: input.text,
+      pagePath: where || null,
+    })
+
     const agent = await openSession(
       input.root,
       stored,
@@ -511,27 +977,96 @@ export async function runAgentPrompt(input: {
       input.requestWritePermission,
     )
     if (runEpoch !== epoch || activeRunId !== id) return
-    if (live) live.onPage = input.onPage
+    if (live?.backgroundCompaction) {
+      await live.backgroundCompaction.catch(() => {})
+    }
+    if (runEpoch !== epoch || activeRunId !== id) return
+    if (abortedByUser) {
+      emit({ type: 'done', id, stopped: true })
+      await finishAssistant('stopped')
+      await finalizeContext()
+      return
+    }
+    if (live) {
+      live.onPage = input.onPage
+    }
     emit({ type: 'start', id })
+    await appendAgentSessionEvent(input.root, {
+      v: 1,
+      type: 'assistant_start',
+      id,
+      ts: nowIso(),
+    }).catch((error) => console.error('[agent] 保存会话记录失败：', error))
+    assistantStarted = true
+    if (runEpoch !== epoch || activeRunId !== id) return
+
     unsubscribe = agent.subscribe((event) => {
+      if (runEpoch !== epoch || activeRunId !== id) return
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
+        uiText += event.assistantMessageEvent.delta
         emit({ type: 'delta', id, text: event.assistantMessageEvent.delta })
+      } else if (event.type === 'message_end') {
+        const message = event.message
+        if (message.role !== 'system') {
+          if (message.role === 'assistant') {
+            const actual = assistantUsageTokens(message)
+            if (actual !== null && live && live.root === input.root) {
+              live.lastActualTokens = actual
+            }
+          }
+          persist({ v: 1, type: 'agent_message', ts: nowIso(), message })
+        }
       }
     })
-    const where = input.pagePath
-      ? path.relative(input.root, input.pagePath).split(path.sep).join('/')
-      : ''
-    const note = where ? `当前打开的页面：${where}` : '当前没有打开页面。'
-    await agent.prompt(`${note}\n\n${input.text}`)
-    emit(abortedByUser ? { type: 'done', id, stopped: true } : { type: 'done', id })
+
+    const effectivePrompt = await maybeCompactContext({
+      root: input.root,
+      stored,
+      model: endpointModel(stored),
+      apiKey: stored.apiKey,
+      agent,
+      upcomingText: promptText,
+      onContext: input.onContext,
+    })
+    if (runEpoch !== epoch || activeRunId !== id) return
+    if (abortedByUser) {
+      emit({ type: 'done', id, stopped: true })
+      await finishAssistant('stopped')
+      await finalizeContext()
+      return
+    }
+
+    await agent.prompt(effectivePrompt)
+    if (runEpoch !== epoch || activeRunId !== id) return
+    const stopped = abortedByUser
+    emit(stopped ? { type: 'done', id, stopped: true } : { type: 'done', id })
+    await finishAssistant(stopped ? 'stopped' : 'done')
+    const snapshot = await finalizeContext()
+    if (
+      !stopped &&
+      snapshot &&
+      snapshot.percent >= Math.round(CONTEXT_COMPACT_THRESHOLD * 100)
+    ) {
+      startBackgroundCompaction({
+        root: input.root,
+        stored,
+        model: endpointModel(stored),
+        apiKey: stored.apiKey,
+        agent,
+        onContext: input.onContext,
+      })
+    }
   } catch (error) {
     if (runEpoch !== epoch || activeRunId !== id) return
     if (abortedByUser) {
       emit({ type: 'done', id, stopped: true })
+      await finishAssistant('stopped')
     } else {
       const message = error instanceof Error ? error.message : 'Agent 没有完成回复'
       emit({ type: 'error', id, message })
+      await finishAssistant('error', message)
     }
+    await finalizeContext()
   } finally {
     unsubscribe()
     if (activeRunId === id) {

@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  AgentContextSnapshot,
+  AgentHistory,
   AgentStatus,
   AgentStreamEvent,
   AgentToolActivity,
@@ -63,10 +65,16 @@ export type SmooApi = {
   showEditorContextMenu: (state: EditorFormatState) => Promise<void>
   onEditorFormatAction: (cb: (action: EditorFormatAction) => void) => () => void
   agentStatus: () => Promise<AgentStatus>
-  saveAgentKey: (input: { baseUrl: string; model: string; apiKey: string }) => Promise<AgentStatus>
+  agentHistory: () => Promise<AgentHistory>
+  clearAgentConversation: () => Promise<AgentHistory>
+  saveAgentKey: (input: {
+    baseUrl: string
+    model: string
+    apiKey: string
+    contextWindow?: number | null
+  }) => Promise<AgentStatus>
   promptAgent: (filePath: string | null, text: string) => Promise<void>
   abortAgent: () => Promise<void>
-  terminateAgent: () => Promise<void>
   agentWriteMode: () => Promise<AgentWriteMode>
   setAgentWriteMode: (mode: AgentWriteMode) => Promise<AgentWriteMode>
   pendingAgentWritePermission: () => Promise<AgentWriteApprovalRequest | null>
@@ -79,6 +87,7 @@ export type SmooApi = {
   onAgentStream: (cb: (event: AgentStreamEvent) => void) => () => void
   onAgentPage: (cb: (filePath: string) => void) => () => void
   onAgentTool: (cb: (activity: AgentToolActivity) => void) => () => void
+  onAgentContext: (cb: (snapshot: AgentContextSnapshot) => void) => () => void
   onAgentWriteModeChanged: (cb: (mode: AgentWriteMode) => void) => () => void
   onAgentWritePermission: (cb: (request: AgentWriteApprovalRequest) => void) => () => void
   onAgentWritePermissionResolved: (
@@ -182,10 +191,11 @@ const api: SmooApi = {
     return () => ipcRenderer.removeListener('editor:format-action', handler)
   },
   agentStatus: () => ipcRenderer.invoke('agent:status'),
+  agentHistory: () => ipcRenderer.invoke('agent:history'),
+  clearAgentConversation: () => ipcRenderer.invoke('agent:clear-conversation'),
   saveAgentKey: (input) => ipcRenderer.invoke('agent:save-key', input),
   promptAgent: (filePath, text) => ipcRenderer.invoke('agent:prompt', filePath, text),
   abortAgent: () => ipcRenderer.invoke('agent:abort'),
-  terminateAgent: () => ipcRenderer.invoke('agent:terminate'),
   agentWriteMode: () => ipcRenderer.invoke('agent:get-write-mode'),
   setAgentWriteMode: (mode) => ipcRenderer.invoke('agent:set-write-mode', mode),
   pendingAgentWritePermission: () => ipcRenderer.invoke('agent:pending-write-permission'),
@@ -206,6 +216,11 @@ const api: SmooApi = {
     const handler = (_event: unknown, activity: AgentToolActivity) => cb(activity)
     ipcRenderer.on('agent:tool', handler)
     return () => ipcRenderer.removeListener('agent:tool', handler)
+  },
+  onAgentContext: (cb) => {
+    const handler = (_event: unknown, snapshot: AgentContextSnapshot) => cb(snapshot)
+    ipcRenderer.on('agent:context', handler)
+    return () => ipcRenderer.removeListener('agent:context', handler)
   },
   onAgentWriteModeChanged: (cb) => {
     const handler = (_event: unknown, mode: AgentWriteMode) => cb(mode)

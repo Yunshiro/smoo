@@ -20,6 +20,7 @@ export type AgentStatus = {
   configured: boolean
   baseUrl: string | null
   model: string | null
+  contextWindow: number | null
 }
 
 export type AgentWriteMode = 'manual' | 'auto'
@@ -44,6 +45,36 @@ export type AgentWriteApprovalStatus = 'allowed' | 'denied' | 'cancelled'
 export type AgentWriteApprovalResolution = {
   id: string
   status: AgentWriteApprovalStatus
+}
+
+export type AgentChatLine =
+  | {
+      id: string
+      role: 'user' | 'agent'
+      text: string
+      error?: boolean
+      stopped?: boolean
+      interrupted?: boolean
+    }
+  | {
+      id: string
+      role: 'approval'
+      request: AgentWriteApprovalRequest
+      status: 'pending' | AgentWriteApprovalStatus
+    }
+
+export type AgentContextSnapshot = {
+  usedTokens: number
+  contextWindow: number
+  percent: number
+  source: 'usage' | 'estimate'
+  contextWindowSource: 'manual' | 'model' | 'default'
+  compacted: boolean
+}
+
+export type AgentHistory = {
+  lines: AgentChatLine[]
+  context: AgentContextSnapshot
 }
 
 export type AgentStreamEvent =

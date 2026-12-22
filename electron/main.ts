@@ -22,12 +22,16 @@ import { getWritingStats, recordEditorWrite } from './writingStats'
 import { loadStore, saveStore, toState } from './workspaceStore'
 import {
   abortAgentRun,
+  clearAgentConversation,
+  getAgentContext,
+  getAgentHistory,
+  maybeStartCompactionForRoot,
   resetAgentSession,
   runAgentPrompt,
-  terminateAgentConversation,
   type AgentWritePermissionRequest,
   type GitPermissionRequest,
 } from './agentSession'
+import { appendAgentSessionEvent, nowIso } from './agentSessionStore'
 import {
   assertInsideRootReal,
   assertInsideRootRealSync,
@@ -239,10 +243,25 @@ function sendApprovalResolved(id: string, status: AgentWriteApprovalResolution['
   mainWindow.webContents.send('agent:write-permission-resolved', { id, status })
 }
 
+function recordApprovalStatus(
+  root: string,
+  id: string,
+  status: AgentWriteApprovalResolution['status'],
+) {
+  void appendAgentSessionEvent(root, {
+    v: 1,
+    type: 'approval_status',
+    id,
+    ts: nowIso(),
+    status,
+  }).catch(() => {})
+}
+
 function cancelPendingWriteApprovals() {
   if (pendingWriteApprovals.size === 0) return
   for (const entry of pendingWriteApprovals.values()) {
     clearTimeout(entry.timer)
+    recordApprovalStatus(entry.root, entry.request.id, 'cancelled')
     sendApprovalResolved(entry.request.id, 'cancelled')
     entry.resolve(false)
   }
@@ -262,7 +281,15 @@ async function respondAgentWritePermission(
     const next = await setAgentWriteMode(entry.root, 'auto')
     mainWindow?.webContents.send('agent:write-mode-changed', next)
   }
-  sendApprovalResolved(id, allowed ? 'allowed' : 'denied')
+  const status = allowed ? 'allowed' : 'denied'
+  await appendAgentSessionEvent(entry.root, {
+    v: 1,
+    type: 'approval_status',
+    id,
+    ts: nowIso(),
+    status,
+  }).catch(() => {})
+  sendApprovalResolved(id, status)
   entry.resolve(allowed)
   return true
 }
@@ -288,11 +315,19 @@ async function requestAgentWritePermission(input: AgentWritePermissionRequest): 
     summary: preview.summary,
     lines: preview.lines,
   }
+  await appendAgentSessionEvent(input.root, {
+    v: 1,
+    type: 'approval',
+    id: request.id,
+    ts: nowIso(),
+    request,
+  }).catch(() => {})
   return new Promise<boolean>((resolve) => {
     const timer = setTimeout(() => {
       const entry = pendingWriteApprovals.get(request.id)
       if (!entry) return
       pendingWriteApprovals.delete(request.id)
+      recordApprovalStatus(entry.root, request.id, 'cancelled')
       sendApprovalResolved(request.id, 'cancelled')
       entry.resolve(false)
     }, 120_000)
@@ -1621,31 +1656,72 @@ ipcMain.handle('clipboard:write-text', (_e, text: string) => {
 
 ipcMain.handle('agent:status', async () => {
   const root = activeRoot()
-  if (!root) return { configured: false, baseUrl: null, model: null }
+  if (!root) return { configured: false, baseUrl: null, model: null, contextWindow: null }
   const stored = await readStoredAgent(root)
-  if (!stored) return { configured: false, baseUrl: null, model: null }
-  return { configured: true, baseUrl: stored.baseUrl, model: stored.model }
+  if (!stored) return { configured: false, baseUrl: null, model: null, contextWindow: null }
+  return {
+    configured: true,
+    baseUrl: stored.baseUrl,
+    model: stored.model,
+    contextWindow: stored.contextWindow ?? null,
+  }
 })
 
-ipcMain.handle('agent:save-key', async (_e, input: { baseUrl?: string; model?: string; apiKey?: string }) => {
-  const root = activeRoot()
-  if (!root) throw new Error('没有打开工作区')
-  resetAgentSessionSafe()
-  const stored = await writeStoredAgent(root, {
-    baseUrl: String(input?.baseUrl ?? ''),
-    model: String(input?.model ?? ''),
-    apiKey: String(input?.apiKey ?? ''),
-  })
-  return { configured: true, baseUrl: stored.baseUrl, model: stored.model }
+ipcMain.handle(
+  'agent:save-key',
+  async (
+    _e,
+    input: { baseUrl?: string; model?: string; apiKey?: string; contextWindow?: number | null },
+  ) => {
+    const root = activeRoot()
+    if (!root) throw new Error('没有打开工作区')
+    const stored = await writeStoredAgent(root, {
+      baseUrl: String(input?.baseUrl ?? ''),
+      model: String(input?.model ?? ''),
+      apiKey: String(input?.apiKey ?? ''),
+      contextWindow: input?.contextWindow,
+    })
+    resetAgentSessionSafe()
+    const snapshot = await getAgentContext(root)
+    mainWindow?.webContents.send('agent:context', snapshot)
+    return {
+      configured: true,
+      baseUrl: stored.baseUrl,
+      model: stored.model,
+      contextWindow: stored.contextWindow ?? null,
+    }
+  },
+)
+
+ipcMain.handle('agent:history', async () => {
+  const root = activeRoot() ?? null
+  const history = await getAgentHistory(root)
+  if (root && history.lines.length > 0 && history.context.percent >= 75) {
+    void maybeStartCompactionForRoot({
+      root,
+      notify: (updated) => {
+        markSelfWrite(updated)
+        mainWindow?.webContents.send('agent:page', updated)
+      },
+      requestGitPermission: (request) => requestGitPermission(request),
+      requestWritePermission: (request) => requestAgentWritePermission(request),
+      onContext: (snapshot) => mainWindow?.webContents.send('agent:context', snapshot),
+    }).catch((error) => console.error('[agent] 启动后台压缩失败：', error))
+  }
+  return history
+})
+
+ipcMain.handle('agent:clear-conversation', async () => {
+  const root = activeRoot() ?? null
+  cancelPendingWriteApprovals()
+  const history = await clearAgentConversation(root)
+  if (root) mainWindow?.webContents.send('agent:context', history.context)
+  return history
 })
 
 ipcMain.handle('agent:abort', () => {
   cancelPendingWriteApprovals()
   abortAgentRun()
-})
-
-ipcMain.handle('agent:terminate', () => {
-  terminateAgentConversation()
 })
 
 ipcMain.handle('agent:pending-write-permission', () => {
@@ -1690,6 +1766,7 @@ ipcMain.handle('agent:prompt', async (_e, filePath: string | null, text: string)
       markSelfWrite(updated)
       mainWindow?.webContents.send('agent:page', updated)
     },
+    onContext: (snapshot) => mainWindow?.webContents.send('agent:context', snapshot),
     requestGitPermission: (request) => requestGitPermission(request),
     requestWritePermission: (request) => requestAgentWritePermission(request),
   })
