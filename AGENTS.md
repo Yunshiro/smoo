@@ -7,10 +7,45 @@ Smoo is a local-first Electron desktop Markdown editor (Electron 45 + React 19 +
 - `npm install` — install dependencies.
 - `npm run dev` — starts Vite + Electron via `vite-plugin-electron` (`npm run electron:dev` is the same script).
 - `npm run typecheck` — strict `tsc --noEmit` over both `src/` and `electron/`; unused locals/parameters fail.
-- `npm test` — Vitest tests for pure helpers (`textSearch`, `markdownOutline`, `pageTitle`).
+- `npm test` — Vitest tests for pure helpers and stores (`src/lib/*.test.ts`, `electron/*.test.ts`).
 - `npx vite build` — fast bundle check without packaging: renderer → `dist/`, main → `dist-electron/main.js`, preload → `dist-electron/preload.mjs`.
+- `npm run ci:local` — unified local check: `typecheck`, `test`, then `npx vite build` (via `scripts/ci-local.mjs`); does not trigger GitHub Actions (`npm run ci:remote` does so explicitly).
 - `npm run build` — `tsc && vite build && electron-builder`; packaged output goes to `release/` (gitignored).
-- There is no lint or formatter suite. Verify with `npm run typecheck`, `npm test`, `npx vite build`, and a smoke test of the affected Electron flow.
+- `npm run release` — interactive release script (`scripts/release.mjs`, `--dry-run` supported); requires clean `main`, bumps `package.json` + `package-lock.json`, pushes `main`, then pushes the `v*` tag that triggers `.github/workflows/release.yml`.
+- There is no lint or formatter suite; do not invent lint commands. Verify with `npm run ci:local` plus a manual smoke test of the affected Electron flow when behavior changes.
+
+## Conventions and non-goals
+
+- User-facing docs (`README.md`) and UI copy are Simplified Chinese; `AGENTS.md` and `REVIEW.md` are English technical docs.
+- Generated/ignored paths: `dist/`, `dist-electron/`, `release/`, `node_modules/`. Workspace runtime data lives in each workspace's `.smoo/` directory (the app adds it to workspace `.gitignore`; this repo does not track `.smoo/`). Do not edit build output; keep `package-lock.json` in sync with `package.json` when dependencies change.
+- Known gaps: no lint/formatter suite; Electron runtime flows and UI have no automated tests, so verify affected flows manually. Bug fixes should add or extend Vitest coverage where the logic is testable.
+- Security reports: do not open public Issues. Use GitHub private vulnerability reporting if enabled in the repository, or contact the maintainer privately (`SECURITY.md` is not present; do not invent contacts).
+- Code review rules live in `REVIEW.md` and are the single source of truth for all agent tools.
+
+## Lightweight workflow
+
+- Default solo change: make the change, add/update tests, run `npm run ci:local`, review the diff against `REVIEW.md`, then commit and push to `main`. No Issue, branch, or PR is required for low/medium solo changes.
+- Issues are optional backlog notes for multi-session ideas; reference them with `Refs #N` when useful.
+- High-risk changes (paths listed in `REVIEW.md`): short-lived branch, PR with verification evidence and rollback plan, CI green, fresh-context adversarial review (new session trying to break the change), and pre-release before a final release. Do not require 1 approval on a solo-maintainer repo (GitHub rejects self-approval); external contributor PRs always get human review.
+- Bug fixes start with a failing regression test; keep one change focused and leave unrelated refactors out.
+- Releases: run `npm run release` (or the manual `npm version` + tag flow in README) only after checks pass; summarize user-visible changes in `CHANGELOG.md` at release time (create it if missing). The tag must match the `package.json` version; tags containing `-` publish as prerelease. High-risk changes get a pre-release first and a confirmed rollback (usually revert the PR).
+- When a review comment repeats, encode it in `REVIEW.md`, a test, or `AGENTS.md`.
+
+## Risk levels
+
+| Risk | Examples | Gate |
+|---|---|---|
+| Low | Docs, comments, tests, examples, behavior-preserving cleanup | `npm run ci:local` passes |
+| Medium | Normal features, bug fixes, small dependency updates | Check + `REVIEW.md` review + self-review of diff |
+| High | CI/release scripts and manifests (`package.json`, `package-lock.json`, `.github/workflows/*.yml`, `scripts/*.mjs`, `vite.config.ts`, `tsconfig*.json`, `build/installer.nsh`); IPC boundary and preload (`electron/main.ts`, `electron/preload.ts`, `electron/types.ts`); security/approval/file layer (`electron/pathSafety.ts`, `electron/mcpTrust.ts`, `electron/agentPermissions.ts`, `electron/documentService.ts`); Agent/MCP/Git/auto-update/CLI/workspace persistence (`electron/agentSession.ts`, `electron/agentSessionStore.ts`, `electron/agentContext.ts`, `electron/modelContext.ts`, `electron/mcp*.ts`, `electron/git*.ts`, `electron/appUpdate.ts`, `electron/cli.ts`, `electron/workspace*.ts`, `electron/imageAssets.ts`, `electron/commands.ts`); page format/save/rename path (`src/lib/pageTitle.ts`, `src/components/Editor/PageEditor.tsx`) | Above + PR + CI green + fresh-context review + pre-release + rollback |
+
+## Done
+
+- Verification evidence reported: actual `npm run ci:local` result (pass, or exact failure and why it is environmental) plus smoke-test notes for affected Electron flows.
+- Tests added or updated for behavior changes; bug fixes include the failing regression test first.
+- Scope matches the task; `git status` shows no unrelated changes.
+- User-visible docs (`README.md`), `CHANGELOG.md` at release time, and UI strings updated when behavior or usage changes.
+- High-risk rules in `REVIEW.md` followed when touching high-risk paths.
 
 ## Architecture
 
