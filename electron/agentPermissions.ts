@@ -60,6 +60,17 @@ export async function setAgentWriteMode(
   return normalized
 }
 
+export async function moveAgentWriteMode(oldRoot: string, newRoot: string): Promise<void> {
+  const from = pathKey(oldRoot)
+  const to = pathKey(newRoot)
+  if (from === to) return
+  const data = await readPermissions()
+  if (!(from in data.writeModes)) return
+  data.writeModes[to] = data.writeModes[from]
+  delete data.writeModes[from]
+  await writePermissions(data)
+}
+
 function previewText(line: string) {
   if (line.length <= 400) return line
   return `${line.slice(0, 400)}…`

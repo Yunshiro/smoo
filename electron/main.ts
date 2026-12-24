@@ -40,7 +40,8 @@ import {
   pathKey,
   resolveRealPathAllowMissing,
 } from './pathSafety'
-import { buildWritePreview, getAgentWriteMode, setAgentWriteMode } from './agentPermissions'
+import { buildWritePreview, getAgentWriteMode, moveAgentWriteMode, setAgentWriteMode } from './agentPermissions'
+import { createFileWriteGate } from './fileWriteGate'
 import { moveMcpTrustEntry } from './mcpTrust'
 import {
   ensureWorkspaceMeta,
@@ -80,6 +81,7 @@ import {
 import { runMcpStdioBridge } from './mcpBridge'
 import {
   autoCommitIfEnabled,
+  ensureWorkspaceGitIgnored,
   gitCommit,
   gitInit,
   gitPull,
@@ -156,6 +158,7 @@ let treeCache: TreeCache | null = null
 let watcherTimer: ReturnType<typeof setTimeout> | null = null
 const pendingWatchEvents = new Set<string>()
 const selfWrites = new Map<string, number>()
+const fileWriteGate = createFileWriteGate()
 
 type WindowState = {
   width: number
@@ -181,11 +184,14 @@ function markSelfWrite(filePath: string) {
     }
   }
   selfWrites.set(pathKey(filePath), now)
+  fileWriteGate.invalidate(filePath)
 }
 
 async function persist() {
   treeCache = null
   await saveStore(store)
+  const root = activeRoot()
+  if (root) await ensureWorkspaceGitIgnored(root).catch(() => {})
   startWatching()
   broadcastChanged()
   void reloadMcpServers(activeRoot() ?? null, { promptUntrusted: true })
@@ -786,7 +792,9 @@ async function handleSecondInstance(argv: string[], workingDirectory: string) {
 }
 
 async function assetUrl(pagePath: string, src: string) {
-  if (!src || /^(https?:|data:|smoo:)/i.test(src)) return src
+  if (!src || /^(https?:|data:)/i.test(src)) return src
+  if (/^smoo:\/\/asset\//i.test(src)) return src
+  if (/^smoo:/i.test(src)) throw new Error('不支持的图片地址')
   await assertInside(pagePath)
   const absolute = path.resolve(path.dirname(pagePath), src)
   await assertInside(absolute)
@@ -912,12 +920,6 @@ if (!gotSingleInstanceLock) {
 
     protocol.handle('smoo', async (request) => {
       const url = new URL(request.url)
-      if (url.hostname === 'open' || url.hostname === 'workspace') {
-        const opened = parseSmooExternalUrl(request.url)
-        if (!opened) return new Response('Invalid Smoo link', { status: 400 })
-        openWorkspaceViaRenderer(opened.workspaceRoot, opened.pagePath)
-        return new Response('Opening in Smoo…', { status: 200 })
-      }
       if (url.hostname !== 'asset') return new Response(null, { status: 404 })
       const root = activeRoot()
       if (!root) return new Response(null, { status: 404 })
@@ -980,6 +982,7 @@ if (!gotSingleInstanceLock) {
       } catch {
         // The workspace can still open even if metadata could not be created.
       }
+      await ensureWorkspaceGitIgnored(root).catch(() => {})
     }
     startWatching()
     setupApplicationMenu()
@@ -1306,6 +1309,7 @@ ipcMain.handle('workspace:rename', async (_e, folderPath: string, name: string) 
   store.paths = store.paths.map((item) => (pathKey(item) === pathKey(current) ? next : item))
   store.activePath = next
   await moveMcpTrustEntry(current, next).catch(() => {})
+  await moveAgentWriteMode(current, next).catch(() => {})
   await persist()
   return toState(store)
 })
@@ -1410,16 +1414,18 @@ ipcMain.handle('editor:show-context-menu', (event, rawState: Partial<EditorForma
 })
 
 ipcMain.handle('file:write', async (_e, filePath: string, content: string) => {
+  const writeToken = fileWriteGate.begin(filePath)
   await assertInside(filePath)
   const root = activeRoot()
+  if (!fileWriteGate.isCurrent(filePath, writeToken)) return
   let previous: string | null = null
   try {
-    previous = await fs.readFile(filePath, 'utf-8')
+    previous = readFileSync(filePath, 'utf-8')
   } catch {
     // A brand-new file has no previous stats baseline.
   }
+  writeFileSync(filePath, content, 'utf-8')
   markSelfWrite(filePath)
-  await fs.writeFile(filePath, content, 'utf-8')
   if (root && previous !== null && recordEditorWrite(root, previous, content)) {
     mainWindow?.webContents.send('stats:changed')
   }
@@ -1436,8 +1442,8 @@ ipcMain.on('file:write-sync', (event, filePath: string, content: string) => {
     } catch {
       // A brand-new file has no previous stats baseline.
     }
-    markSelfWrite(filePath)
     writeFileSync(filePath, content, 'utf-8')
+    markSelfWrite(filePath)
     if (root && previous !== null && recordEditorWrite(root, previous, content)) {
       mainWindow?.webContents.send('stats:changed')
     }
@@ -1528,6 +1534,7 @@ ipcMain.handle('file:mkdir', async (_e, parentDir: string, baseName: string) => 
 })
 
 ipcMain.handle('file:delete', async (_e, target: string) => {
+  fileWriteGate.invalidate(target)
   await assertInside(target)
   await assertNotRoot(target)
   await fs.rm(target, { recursive: true, force: true })
@@ -1535,6 +1542,7 @@ ipcMain.handle('file:delete', async (_e, target: string) => {
 })
 
 ipcMain.handle('file:rename', async (_e, oldPath: string, newBaseName: string) => {
+  fileWriteGate.invalidate(oldPath)
   await assertInside(oldPath)
   await assertNotRoot(oldPath)
   const stat = await fs.stat(oldPath)
@@ -1545,6 +1553,7 @@ ipcMain.handle('file:rename', async (_e, oldPath: string, newBaseName: string) =
   if (!stem) throw new Error('Invalid name')
   let name = isDirectory ? stem : `${stem}.md`
   let newPath = path.join(dir, name)
+  fileWriteGate.invalidate(newPath)
   const sameKey = pathKey(newPath) === pathKey(oldPath)
   if (sameKey) {
     if (name === path.basename(oldPath)) return oldPath
@@ -1570,6 +1579,7 @@ ipcMain.handle('file:rename', async (_e, oldPath: string, newBaseName: string) =
 })
 
 ipcMain.handle('file:move', async (_e, sourcePath: string, destinationDir: string) => {
+  fileWriteGate.invalidate(sourcePath)
   await assertInside(sourcePath)
   await assertInside(destinationDir)
   await assertNotRoot(sourcePath)
@@ -1596,6 +1606,7 @@ ipcMain.handle('file:move', async (_e, sourcePath: string, destinationDir: strin
     target = path.join(destination, `${stem} ${suffix}${ext}`)
     suffix += 1
   }
+  fileWriteGate.invalidate(target)
   await fs.rename(source, target)
   if (!isDirectory) markSelfWrite(target)
   const workspaceRoot = activeRoot()

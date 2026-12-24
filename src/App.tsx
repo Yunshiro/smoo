@@ -40,7 +40,7 @@ import { useResizableWidth } from './hooks/useResizableWidth'
 import { usePresence } from './hooks/usePresence'
 import { useWritingStats } from './hooks/useWritingStats'
 import { titleFromFileName } from './lib/pageTitle'
-import { fileBasename, fileParentDir, flattenFiles, samePath } from './lib/tree'
+import { fileBasename, fileParentDir, flattenFiles, pathCompareKey, samePath } from './lib/tree'
 import { modShortcutLabel } from './lib/platform'
 import './styles/app.css'
 
@@ -71,11 +71,11 @@ function stripTrailingSep(value: string) {
 function remapPath(active: string, from: string, to: string | null): string | null {
   const activeClean = stripTrailingSep(active)
   const fromClean = stripTrailingSep(from)
-  if (activeClean.toLowerCase() === fromClean.toLowerCase()) return to
+  if (pathCompareKey(activeClean) === pathCompareKey(fromClean)) return to
   const activeSlash = activeClean.replace(/\\/g, '/')
   const fromSlash = fromClean.replace(/\\/g, '/')
-  const prefix = `${fromSlash.toLowerCase()}/`
-  if (!activeSlash.toLowerCase().startsWith(prefix)) return active
+  const prefix = `${pathCompareKey(fromClean)}/`
+  if (!pathCompareKey(activeSlash).startsWith(prefix)) return active
   if (!to) return null
   const suffix = activeSlash.slice(fromSlash.length)
   const base = stripTrailingSep(to)

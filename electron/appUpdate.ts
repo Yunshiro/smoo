@@ -298,8 +298,7 @@ function predictedAsset(tag: string): GitHubRelease['assets'] {
   } else if (process.platform === 'darwin') {
     name = `Smoo-${version}-mac-${arch}.dmg`
   } else {
-    const linuxArch = process.arch === 'x64' ? 'x86_64' : arch
-    name = `Smoo-${version}-linux-${linuxArch}.AppImage`
+    name = `Smoo-${version}-linux-${arch}.AppImage`
   }
   return [
     {
@@ -572,7 +571,9 @@ function scheduleQuitForInstall() {
 }
 
 export async function downloadUpdate(): Promise<UpdateState> {
-  if (state.phase === 'downloading' || state.phase === 'installing') return getUpdateState()
+  if (state.phase === 'downloading' || state.phase === 'installing' || activeDownload) {
+    return getUpdateState()
+  }
   if (state.phase === 'downloaded' && state.filePath && existsSync(state.filePath)) {
     return getUpdateState()
   }
@@ -594,6 +595,12 @@ export async function downloadUpdate(): Promise<UpdateState> {
   const controller = new AbortController()
   activeDownload = controller
   let tempPath: string | null = null
+  publish({
+    phase: 'downloading',
+    error: null,
+    filePath: null,
+    progress: { downloaded: 0, total: asset.size, percent: asset.size ? 0 : null },
+  })
   try {
     const downloadsDir = process.env.SMOO_UPDATE_DOWNLOAD_DIR || app.getPath('downloads')
     await fs.mkdir(downloadsDir, { recursive: true })
@@ -601,12 +608,6 @@ export async function downloadUpdate(): Promise<UpdateState> {
       path.basename(asset.name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'Smoo-update'
     const finalPath = await uniqueDownloadPath(downloadsDir, safeName)
     tempPath = `${finalPath}.download`
-    publish({
-      phase: 'downloading',
-      error: null,
-      filePath: null,
-      progress: { downloaded: 0, total: asset.size, percent: asset.size ? 0 : null },
-    })
     const response = await net.fetch(asset.url, {
       headers: { 'User-Agent': `Smoo/${app.getVersion()}` },
       signal: controller.signal,

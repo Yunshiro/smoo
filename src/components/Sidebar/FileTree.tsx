@@ -13,7 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { createPortal } from 'react-dom'
 import type { TreeNode } from '../../types/tree'
 import { titleFromFileName } from '../../lib/pageTitle'
-import { fuzzyMatch } from '../../lib/tree'
+import { fuzzyMatch, pathCompareKey } from '../../lib/tree'
 import { usePresence } from '../../hooks/usePresence'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useToast } from '../Toast/Toast'
@@ -84,10 +84,13 @@ function containsPath(nodes: TreeNode[], target: string): boolean {
   return false
 }
 
+function trimTrailingSlash(value: string) {
+  return value.replace(/\/+$/, '')
+}
+
 function isAncestor(dir: string, target: string) {
-  const normalize = (value: string) => value.replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()
-  const base = normalize(dir)
-  const child = normalize(target)
+  const base = trimTrailingSlash(pathCompareKey(dir))
+  const child = pathCompareKey(target)
   return child.startsWith(`${base}/`)
 }
 
@@ -97,8 +100,9 @@ function parentDir(filePath: string) {
 }
 
 function sameTreePath(a: string, b: string) {
-  const normalize = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-  return normalize(a) === normalize(b)
+  return (
+    trimTrailingSlash(pathCompareKey(a)) === trimTrailingSlash(pathCompareKey(b))
+  )
 }
 
 function canMoveTo(sourcePath: string, targetDir: string) {

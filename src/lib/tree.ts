@@ -37,12 +37,18 @@ export function fileBasename(filePath: string) {
   return slash >= 0 ? filePath.slice(slash + 1) : filePath
 }
 
-function normalizeForCompare(value: string) {
-  return value.replace(/\\/g, '/').toLowerCase()
+function currentPlatform() {
+  if (typeof window !== 'undefined' && window.smoo?.platform) return window.smoo.platform
+  return ''
+}
+
+export function pathCompareKey(value: string, platform = currentPlatform()) {
+  const normalized = value.replace(/\\/g, '/')
+  return platform === 'win32' || platform === 'darwin' ? normalized.toLowerCase() : normalized
 }
 
 export function samePath(a: string, b: string) {
-  return normalizeForCompare(a) === normalizeForCompare(b)
+  return pathCompareKey(a) === pathCompareKey(b)
 }
 
 /** Relative directory chain for breadcrumbs, e.g. "notes/2026". */

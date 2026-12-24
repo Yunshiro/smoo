@@ -884,9 +884,17 @@ export function PageEditor({
     if (samePath(filePath, currentPathRef.current) && loadedRef.current) return
 
     const previousPath = currentPathRef.current
-    if (dirtyRef.current && previousPath && loadedRef.current) {
+    if (previousPath && loadedRef.current && (dirtyRef.current || pendingWritesRef.current > 0)) {
       const previousDoc = composePage(titleRef.current, bodyRef.current, frontmatterRef.current)
-      if (window.smoo.writeFileNow(previousPath, previousDoc)) dirtyRef.current = false
+      if (!window.smoo.writeFileNow(previousPath, previousDoc)) {
+        dirtyRef.current = true
+        setSaveState('error')
+        setLoading(false)
+        setLoadError('切换页面时保存失败，已保留当前内容，请重试')
+        notifyRef.current('切换页面时保存失败，已保留当前内容', 'error')
+        return
+      }
+      dirtyRef.current = false
     }
     clearTimer()
 
@@ -1058,11 +1066,13 @@ export function PageEditor({
         clearTimeout(timerRef.current)
         timerRef.current = null
       }
-      if (!dirtyRef.current || !loadedRef.current) return true
+      const pendingWrite = pendingWritesRef.current > 0
+      if (!loadedRef.current || (!dirtyRef.current && !pendingWrite)) return true
       const target = currentPathRef.current
       if (!target) return true
       const ok = window.smoo.writeFileNow(target, composePage(titleRef.current, bodyRef.current, frontmatterRef.current))
       if (ok) dirtyRef.current = false
+      else dirtyRef.current = true
       return ok
     }
 
@@ -1095,7 +1105,7 @@ export function PageEditor({
         clearTimeout(timerRef.current)
         timerRef.current = null
       }
-      if (dirtyRef.current && loadedRef.current) {
+      if ((dirtyRef.current || pendingWritesRef.current > 0) && loadedRef.current) {
         const target = currentPathRef.current
         if (target) {
           const ok = window.smoo.writeFileNow(target, composePage(titleRef.current, bodyRef.current, frontmatterRef.current))

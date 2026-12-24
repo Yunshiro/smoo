@@ -33,9 +33,16 @@ export function workspaceImageView(
     const load = (src: string) => {
       const id = ++ticket
       img.alt = String(current.attrs.alt ?? '')
-      if (!src || /^(https?:|data:|smoo:)/i.test(src)) {
-        if (src) img.src = src
-        else img.removeAttribute('src')
+      if (!src) {
+        img.removeAttribute('src')
+        return
+      }
+      if (/^(https?:|data:)/i.test(src) || /^smoo:\/\/asset\//i.test(src)) {
+        img.src = src
+        return
+      }
+      if (/^smoo:/i.test(src)) {
+        img.removeAttribute('src')
         return
       }
       void window.smoo

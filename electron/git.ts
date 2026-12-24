@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { GitChange, GitRemoteConfigInput, GitStatus } from './types'
@@ -232,6 +232,62 @@ function parsePorcelain(output: string): GitChange[] {
   return changes
 }
 
+function appendSmooExclude(file: string) {
+  try {
+    const existing = existsSync(file) ? readFileSync(file, 'utf-8') : ''
+    if (/^\s*\.smoo\/?\s*$/m.test(existing)) return
+    const prefix = existing.length > 0 && !existing.endsWith('\n') ? '\n' : ''
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(
+      file,
+      `${existing}${prefix}# Smoo 工作区配置、密钥与图片\n.smoo/\n`,
+      'utf-8',
+    )
+  } catch {
+    // Local excludes are best-effort.
+  }
+}
+
+function directGitExcludeFile(root: string): string | null {
+  const dotGit = path.join(root, '.git')
+  try {
+    const stat = statSync(dotGit)
+    if (stat.isDirectory()) return path.join(dotGit, 'info', 'exclude')
+    if (stat.isFile()) {
+      const raw = readFileSync(dotGit, 'utf-8')
+      const match = /^gitdir:\s*(.+)$/m.exec(raw)
+      if (match?.[1]) {
+        return path.join(path.resolve(root, match[1].trim()), 'info', 'exclude')
+      }
+    }
+  } catch {
+    // Fall through to the git CLI lookup for worktrees/subdirectories.
+  }
+  return null
+}
+
+async function ensureSmooExcluded(root: string) {
+  const resolved = path.resolve(root)
+  let file = directGitExcludeFile(resolved)
+  if (!file) {
+    if (!(await gitAvailable())) return
+    try {
+      const raw = (await git(resolved, ['rev-parse', '--git-path', 'info/exclude'])).trim()
+      if (!raw) return
+      file = path.resolve(resolved, raw)
+    } catch {
+      return
+    }
+  }
+  appendSmooExclude(file)
+}
+
+export async function ensureWorkspaceGitIgnored(root: string) {
+  const resolved = path.resolve(root)
+  if (!existsSync(path.join(resolved, '.git'))) return
+  await ensureSmooExcluded(resolved)
+}
+
 async function ensureSmooIgnored(root: string) {
   const ignoreFile = path.join(root, '.gitignore')
   try {
@@ -385,10 +441,12 @@ export async function gitStatus(root: string): Promise<GitStatus> {
     behind: 0,
   }
   if (!(await gitAvailable())) {
+    if (jsIsRepo(resolved)) await ensureSmooExcluded(resolved)
     return jsStatus(resolved, toFallbackConfig(config))
   }
   base.available = true
   if (!(await isRepo(resolved))) return base
+  await ensureSmooExcluded(resolved)
   try {
     const localBranch = await getLocalBranch(resolved)
     const branch = localBranch || 'HEAD'
@@ -531,11 +589,13 @@ export async function gitPull(root: string): Promise<GitStatus> {
   const resolved = path.resolve(root)
   if (!(await gitAvailable())) {
     if (!jsIsRepo(resolved)) throw new Error('当前工作区还不是 Git 仓库')
+    await ensureSmooExcluded(resolved)
     const config = readGitConfig(resolved)
     await jsPull(resolved, toFallbackConfig(config))
     return jsStatus(resolved, toFallbackConfig(config))
   }
   if (!(await isRepo(resolved))) throw new Error('当前工作区还不是 Git 仓库')
+  await ensureSmooExcluded(resolved)
   const config = readGitConfig(resolved)
   const localBranch = await getLocalBranch(resolved)
   if (!localBranch) throw new Error('当前处于分离 HEAD 状态，无法拉取')
@@ -559,11 +619,13 @@ export async function gitPush(root: string): Promise<GitStatus> {
   const resolved = path.resolve(root)
   if (!(await gitAvailable())) {
     if (!jsIsRepo(resolved)) throw new Error('当前工作区还不是 Git 仓库')
+    await ensureSmooExcluded(resolved)
     const config = readGitConfig(resolved)
     await jsPush(resolved, toFallbackConfig(config))
     return jsStatus(resolved, toFallbackConfig(config))
   }
   if (!(await isRepo(resolved))) throw new Error('当前工作区还不是 Git 仓库')
+  await ensureSmooExcluded(resolved)
   const config = readGitConfig(resolved)
   const localBranch = await getLocalBranch(resolved)
   if (!localBranch) throw new Error('当前处于分离 HEAD 状态，无法推送')

@@ -290,17 +290,27 @@ async function trustSavedConfig(root: string, config: McpConfigFile) {
   await setMcpTrustDecision(root, mcpConfigHash(config.servers), 'trusted')
 }
 
+async function trustIfPreviouslyTrusted(
+  root: string,
+  previousHash: string,
+  config: McpConfigFile,
+) {
+  const previous = await getMcpTrustDecision(root, previousHash)
+  if (previous === 'trusted') await trustSavedConfig(root, config)
+}
+
 export async function saveMcpServer(input: McpServerInput): Promise<McpStatus> {
   const root = currentRoot
   if (!root) throw new Error('请先打开工作区')
   const config = await readMcpConfig(root)
+  const previousHash = mcpConfigHash(config.servers)
   const existing = input.id ? config.servers.find((server) => server.id === input.id) : undefined
   const normalized = normalizeMcpServerInput(input, existing?.id)
   const index = config.servers.findIndex((server) => server.id === normalized.id)
   if (index === -1) config.servers.push(normalized)
   else config.servers[index] = normalized
   await writeMcpConfig(root, config)
-  await trustSavedConfig(root, config)
+  await trustIfPreviouslyTrusted(root, previousHash, config)
   return reloadMcpServers(root)
 }
 
@@ -308,12 +318,13 @@ export async function removeMcpServer(serverId: string): Promise<McpStatus> {
   const root = currentRoot
   if (!root) return getMcpStatus()
   const config = await readMcpConfig(root)
+  const previousHash = mcpConfigHash(config.servers)
   config.servers = config.servers.filter((server) => server.id !== serverId)
   for (const key of Object.keys(config.permissions)) {
     if (key.startsWith(`${serverId}:`)) delete config.permissions[key]
   }
   await writeMcpConfig(root, config)
-  await trustSavedConfig(root, config)
+  await trustIfPreviouslyTrusted(root, previousHash, config)
   return reloadMcpServers(root)
 }
 
@@ -321,11 +332,12 @@ export async function setMcpServerEnabled(serverId: string, enabled: boolean): P
   const root = currentRoot
   if (!root) return getMcpStatus()
   const config = await readMcpConfig(root)
+  const previousHash = mcpConfigHash(config.servers)
   const server = config.servers.find((item) => item.id === serverId)
   if (!server) return getMcpStatus()
   server.enabled = enabled
   await writeMcpConfig(root, config)
-  await trustSavedConfig(root, config)
+  await trustIfPreviouslyTrusted(root, previousHash, config)
   return reloadMcpServers(root)
 }
 
