@@ -23,6 +23,26 @@ describe('ephemeral prompt budgeting', () => {
     expect(clipped.length).toBeLessThan(context.length)
   })
 
+  it('centers clipped context on the selected occurrence when the phrase repeats', () => {
+    const selection = '关键条件在这里'
+    const context = `${'前文'.repeat(200)}【第一次】${selection}${'中间'.repeat(200)}【第二次】${selection}${'后文'.repeat(200)}`
+    const offset = context.lastIndexOf(selection)
+    const clipped = clipAroundSelection(context, selection, 120, offset)
+    expect(clipped).toContain(selection)
+    expect(clipped).toContain('【第二次】')
+    expect(clipped).not.toContain('【第一次】')
+    const fitted = fitEphemeralPrompt({
+      budgetTokens: 400,
+      selection,
+      context,
+      selectionOffset: offset,
+      question: '为什么？',
+      history: [],
+    })
+    expect(fitted.context).toContain('【第二次】')
+    expect(fitted.context).not.toContain('【第一次】')
+  })
+
   it('fits selection, question, context and history within a small context window', () => {
     const history = [
       { role: 'user' as const, text: '第一个问题'.repeat(40) },

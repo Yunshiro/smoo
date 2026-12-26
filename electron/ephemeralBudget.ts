@@ -26,13 +26,19 @@ export function clipAroundSelection(
   context: string,
   selection: string,
   maxTokens: number,
+  selectionOffset?: number,
 ): string {
   const full = context.trim()
   if (!full || maxTokens <= 0) return ''
   if (estimateTextTokens(full) <= maxTokens) return full
   const needle = selection.trim()
   if (!needle) return clipTextToTokens(full, maxTokens)
-  const index = full.indexOf(needle)
+  const trimShift = context.length - context.trimStart().length
+  const adjustedOffset =
+    typeof selectionOffset === 'number' && Number.isFinite(selectionOffset)
+      ? Math.max(0, Math.floor(selectionOffset)) - trimShift
+      : undefined
+  const index = resolveSelectionIndex(full, needle, adjustedOffset)
   if (index < 0) return clipTextToTokens(full, maxTokens)
   const windowChars = maxTokens
   if (full.length <= windowChars) return full
@@ -47,10 +53,20 @@ export function clipAroundSelection(
     : clipTextToTokens(snippet, maxTokens)
 }
 
+function resolveSelectionIndex(full: string, needle: string, selectionOffset?: number) {
+  if (!needle) return -1
+  if (typeof selectionOffset === 'number' && Number.isFinite(selectionOffset)) {
+    const offset = Math.max(0, Math.min(full.length, Math.floor(selectionOffset)))
+    if (full.startsWith(needle, offset)) return offset
+  }
+  return full.indexOf(needle)
+}
+
 export function fitEphemeralPrompt(input: {
   budgetTokens: number
   selection: string
   context: string
+  selectionOffset?: number
   question: string
   history: EphemeralTurn[]
 }): {
@@ -72,7 +88,12 @@ export function fitEphemeralPrompt(input: {
     .filter((turn) => turn.text.length > 0)
   const historyBudget = normalizedHistory.length > 0 ? Math.floor(remaining * 0.45) : 0
   const contextBudget = remaining - historyBudget
-  const context = clipAroundSelection(input.context, input.selection, contextBudget)
+  const context = clipAroundSelection(
+    input.context,
+    input.selection,
+    contextBudget,
+    input.selectionOffset,
+  )
   const history: EphemeralTurn[] = []
   let used = 0
   for (let index = normalizedHistory.length - 1; index >= 0; index -= 1) {
@@ -93,6 +114,7 @@ export function fitEphemeralInputWithinWindow(input: {
   fixedPromptTokens: number
   selection: string
   context: string
+  selectionOffset?: number
   question: string
   history: EphemeralTurn[]
 }) {
@@ -105,6 +127,7 @@ export function fitEphemeralInputWithinWindow(input: {
     budgetTokens,
     selection: input.selection,
     context: input.context,
+    selectionOffset: input.selectionOffset,
     question: input.question,
     history: input.history,
   })

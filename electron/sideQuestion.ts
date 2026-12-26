@@ -22,7 +22,7 @@ const SIDE_SYSTEM_PROMPT = [
 
 const LIMITS = {
   selection: 2000,
-  context: 50_000,
+  context: 200_000,
   question: 4000,
   history: 16,
   historyTurn: 4000,
@@ -141,6 +141,12 @@ export async function runSideQuestion(input: {
       typeof input.request?.context === 'string'
         ? input.request.context.slice(0, LIMITS.context)
         : ''
+    const selectionOffset =
+      typeof input.request?.selectionOffset === 'number' &&
+      Number.isFinite(input.request.selectionOffset) &&
+      input.request.selectionOffset >= 0
+        ? Math.floor(input.request.selectionOffset)
+        : undefined
     emit({ requestId, type: 'start' })
     const model = sideModel(stored)
     const rawHistory = Array.isArray(input.request?.history)
@@ -155,6 +161,7 @@ export async function runSideQuestion(input: {
         96,
       selection,
       context,
+      selectionOffset,
       question,
       history: rawHistory.map((turn) => ({
         role: turn.role === 'assistant' ? 'assistant' : 'user',

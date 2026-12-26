@@ -4,19 +4,13 @@ import { ArrowUp, Quote, Sparkles, Square, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { AgentSideHistoryTurn } from '../../../electron/types'
+import { applySideStreamEvent, type SideMessage } from '../../lib/sideQuestionMessages'
 import './SideQuestionPanel.css'
 
 export type SideQuestionTarget = {
   text: string
   context: string
-}
-
-type SideMessage = {
-  id: string
-  role: 'user' | 'assistant'
-  text: string
-  error?: boolean
-  stopped?: boolean
+  selectionOffset?: number
 }
 
 type Props = {
@@ -42,56 +36,19 @@ export function SideQuestionPanel({ target, onClose }: Props) {
       if (event.type === 'start') {
         setBusy(true)
         setStreamingId(event.requestId)
-        setMessages((current) =>
-          current.some((message) => message.id === event.requestId)
-            ? current
-            : [...current, { id: event.requestId, role: 'assistant', text: '' }],
-        )
+        setMessages((current) => applySideStreamEvent(current, event))
       } else if (event.type === 'delta') {
-        setMessages((current) =>
-          current.map((message) =>
-            message.id === event.requestId && message.role === 'assistant'
-              ? { ...message, text: message.text + event.text }
-              : message,
-          ),
-        )
+        setMessages((current) => applySideStreamEvent(current, event))
       } else if (event.type === 'done') {
         activeRequestRef.current = null
         setBusy(false)
         setStreamingId(null)
-        if (event.stopped) {
-          setMessages((current) =>
-            current.map((message) =>
-              message.id === event.requestId ? { ...message, stopped: true } : message,
-            ),
-          )
-        }
+        setMessages((current) => applySideStreamEvent(current, event))
       } else if (event.type === 'error') {
         activeRequestRef.current = null
         setBusy(false)
         setStreamingId(null)
-        const message = event.message || '临时问答没有完成'
-        setMessages((current) => {
-          if (
-            current.some(
-              (item) => item.id === event.requestId && item.role === 'assistant',
-            )
-          ) {
-            return current.map((item) =>
-              item.id === event.requestId
-                ? {
-                    ...item,
-                    text: item.text ? `${item.text}\n\n${message}` : message,
-                    error: true,
-                  }
-                : item,
-            )
-          }
-          return [
-            ...current,
-            { id: event.requestId, role: 'assistant', text: message, error: true },
-          ]
-        })
+        setMessages((current) => applySideStreamEvent(current, event))
       }
     })
     return () => {
@@ -167,6 +124,7 @@ export function SideQuestionPanel({ target, onClose }: Props) {
         requestId,
         selection: target.text,
         context: target.context,
+        selectionOffset: target.selectionOffset,
         question,
         history,
       })

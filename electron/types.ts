@@ -92,6 +92,7 @@ export type AgentSideQuestionInput = {
   requestId: string
   selection: string
   context: string
+  selectionOffset?: number
   question: string
   history: AgentSideHistoryTurn[]
 }

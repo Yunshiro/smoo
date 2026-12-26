@@ -51,12 +51,12 @@ import {
 } from '../../lib/agentDraft'
 import { scrollTopToReveal } from '../../lib/scrollReveal'
 import {
-  contextAroundSelection,
   detectMentionTrigger,
   extractCitationTarget,
   filterPageCandidates,
   reconcilePageRefs,
   renderCitationLinks,
+  sliceContextAroundSelection,
   type CitationTarget,
 } from '../../lib/pageMentions'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -300,6 +300,7 @@ export function AgentPanel({
   const [replySelection, setReplySelection] = useState<{
     text: string
     context: string
+    selectionOffset?: number
     left: number
     top: number
   } | null>(null)
@@ -422,16 +423,34 @@ export function AgentPanel({
         setReplySelection(null)
         return
       }
+      const range = selection.getRangeAt(0)
       const markdown = anchorEl.closest('.agent-markdown') as HTMLElement | null
-      const context = contextAroundSelection(
-        markdown?.innerText || markdown?.textContent || text,
+      const rawContext = markdown?.textContent || markdown?.innerText || text
+      let rawOffset = -1
+      if (markdown && markdown.contains(range.startContainer)) {
+        const before = document.createRange()
+        before.selectNodeContents(markdown)
+        before.setEnd(range.startContainer, range.startOffset)
+        const rawSelected = selection.toString()
+        const leading = rawSelected.length - rawSelected.trimStart().length
+        rawOffset = before.toString().length + leading
+      }
+      const sliced = sliceContextAroundSelection(
+        rawContext,
         text,
         40000,
-      ).trim()
-      const rect = selection.getRangeAt(0).getBoundingClientRect()
+        rawOffset >= 0 ? rawOffset : undefined,
+      )
+      const leadingTrim = sliced.context.length - sliced.context.trimStart().length
+      const context = sliced.context.trim()
+      const selectionOffset =
+        sliced.selectionOffset >= 0
+          ? Math.max(0, sliced.selectionOffset - leadingTrim)
+          : undefined
+      const rect = range.getBoundingClientRect()
       const left = Math.min(Math.max(rect.left + rect.width / 2, 88), window.innerWidth - 88)
       const top = rect.top > 64 ? rect.top - 40 : rect.bottom + 8
-      setReplySelection({ text, context, left, top })
+      setReplySelection({ text, context, selectionOffset, left, top })
     }
     const clearReplySelection = () => setReplySelection(null)
     document.addEventListener('selectionchange', updateReplySelection)
@@ -1468,7 +1487,11 @@ export function AgentPanel({
                 const current = replySelection
                 setReplySelection(null)
                 window.getSelection()?.removeAllRanges()
-                setSideTarget({ text: current.text, context: current.context })
+                setSideTarget({
+                  text: current.text,
+                  context: current.context,
+                  selectionOffset: current.selectionOffset,
+                })
               }}
             >
               <Sparkles size={12} strokeWidth={2} />

@@ -165,4 +165,16 @@ describe('page mentions', () => {
     expect(clipped).toContain(selection)
 >>>>>>> 4c905d8 (fix(agent): keep selection-centered context for side questions (#4 review))
   })
+
+  it('centers context on the selected occurrence when the phrase repeats', () => {
+    const selection = '关键条件'
+    const context = `${'开头'.repeat(200)}【第一次】${selection}${'中间'.repeat(200)}【第二次】${selection}${'结尾'.repeat(200)}`
+    const first = context.indexOf(selection)
+    const second = context.lastIndexOf(selection)
+    const centeredOnSecond = contextAroundSelection(context, selection, 60, second)
+    expect(centeredOnSecond).toContain(selection)
+    expect(centeredOnSecond).toContain('【第二次】')
+    expect(centeredOnSecond).not.toContain('【第一次】')
+    expect(contextAroundSelection(context, selection, 60, first)).toContain('【第一次】')
+  })
 })
