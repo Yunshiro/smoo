@@ -25,11 +25,12 @@ import type {
 } from '../../../electron/types'
 import {
   createQuoteBlock,
+  createTextBlock,
   draftHasContent,
   formatDraftForAgent,
   initialDraftBlocks,
   insertQuoteBlock,
-  removeQuoteBlock,
+  removeQuoteBlockWithCursor,
   setQuoteExpanded,
   updateDraftText,
   updateQuoteAnnotation,
@@ -192,7 +193,10 @@ export function AgentPanel({
   onClose,
 }: Props) {
   const { notify } = useToast()
-  const [blocks, setBlocks] = useState<DraftBlock[]>(() => initialDraftBlocks())
+  const emptyDraftIdRef = useRef(crypto.randomUUID())
+  const [blocks, setBlocks] = useState<DraftBlock[]>(() =>
+    initialDraftBlocks(emptyDraftIdRef.current),
+  )
   const [baseUrl, setBaseUrl] = useState('')
   const [model, setModel] = useState('')
   const [keyDraft, setKeyDraft] = useState('')
@@ -225,6 +229,7 @@ export function AgentPanel({
   const composeRef = useRef<HTMLDivElement>(null)
   const cursorRef = useRef<DraftCursor | null>(null)
   const pendingFocusQuoteRef = useRef<string | null>(null)
+  const pendingFocusTextRef = useRef(false)
   const consumedQuoteKeysRef = useRef(new Set<number>())
   const contextWrapRef = useRef<HTMLDivElement>(null)
   const requestSeqRef = useRef(0)
@@ -258,6 +263,14 @@ export function AgentPanel({
     el.focus({ preventScroll: true })
     const end = el.value.length
     el.setSelectionRange(end, end)
+  }, [blocks])
+
+  useEffect(() => {
+    if (!pendingFocusTextRef.current) return
+    const el = composeRef.current?.querySelector<HTMLTextAreaElement>('.agent-draft-text')
+    if (!el) return
+    pendingFocusTextRef.current = false
+    el.focus({ preventScroll: true })
   }, [blocks])
 
   useEffect(() => {
@@ -579,7 +592,8 @@ export function AgentPanel({
     const text = (override !== undefined ? override : formatDraftForAgent(blocks)).trim()
     if (!text || busy || !status.configured || replacing || clearing) return
     const requestSeq = ++requestSeqRef.current
-    setBlocks(initialDraftBlocks())
+    setBlocks([createTextBlock('', emptyDraftIdRef.current)])
+    pendingFocusTextRef.current = true
     cursorRef.current = null
     pendingFocusQuoteRef.current = null
     setBusy(true)
@@ -961,11 +975,20 @@ export function AgentPanel({
                         aria-label="移除引用"
                         disabled={clearing}
                         onClick={() => {
-                          setBlocks((current) => removeQuoteBlock(current, block.id))
-                          if (cursorRef.current?.blockId === block.id) cursorRef.current = null
+                          const result = removeQuoteBlockWithCursor(
+                            blocks,
+                            block.id,
+                            cursorRef.current,
+                          )
+                          cursorRef.current = result.cursor
                           if (pendingFocusQuoteRef.current === block.id) {
                             pendingFocusQuoteRef.current = null
                           }
+                          setBlocks(
+                            (current) =>
+                              removeQuoteBlockWithCursor(current, block.id, cursorRef.current)
+                                .blocks,
+                          )
                         }}
                       >
                         <X size={12} strokeWidth={2} />

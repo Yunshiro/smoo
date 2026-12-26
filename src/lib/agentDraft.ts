@@ -131,6 +131,35 @@ export function removeQuoteBlock(
   return next
 }
 
+export function removeQuoteBlockWithCursor(
+  blocks: DraftBlock[],
+  id: string,
+  cursor: DraftCursor | null,
+  createId: DraftIdFactory = defaultId,
+): { blocks: DraftBlock[]; cursor: DraftCursor | null } {
+  const index = blocks.findIndex((block) => block.id === id)
+  if (index < 0 || blocks[index].kind !== 'quote') return { blocks, cursor }
+  const before = blocks[index - 1]
+  const after = blocks[index + 1]
+  let nextCursor = cursor
+  if (
+    cursor &&
+    cursor.kind === 'text' &&
+    before?.kind === 'text' &&
+    after?.kind === 'text' &&
+    cursor.blockId === after.id
+  ) {
+    nextCursor = {
+      blockId: before.id,
+      kind: 'text',
+      offset: before.text.length + Math.min(cursor.offset, after.text.length),
+    }
+  } else if (cursor?.blockId === id) {
+    nextCursor = null
+  }
+  return { blocks: removeQuoteBlock(blocks, id, createId), cursor: nextCursor }
+}
+
 export function updateDraftText(blocks: DraftBlock[], id: string, text: string): DraftBlock[] {
   return blocks.map((block) =>
     block.id === id && block.kind === 'text' ? { ...block, text } : block,

@@ -8,6 +8,7 @@ import {
   insertQuoteBlock,
   removeDraftBlock,
   removeQuoteBlock,
+  removeQuoteBlockWithCursor,
   updateDraftText,
 } from './agentDraft'
 
@@ -58,6 +59,21 @@ describe('agent draft blocks', () => {
     const quote = createQuoteBlock({ text: '选文', source: '笔记' }, 'quote-1')
     const next = removeDraftBlock([quote], 'quote-1', () => 'fresh')
     expect(next).toEqual([{ id: 'fresh', kind: 'text', text: '' }])
+  })
+
+  it('remaps the caret onto the merged text block when removing a quote', () => {
+    const blocks = [
+      createTextBlock('前面', 'text-1'),
+      createQuoteBlock({ text: '选文', source: '笔记' }, 'quote-1'),
+      createTextBlock('后面', 'text-3'),
+    ]
+    const result = removeQuoteBlockWithCursor(blocks, 'quote-1', {
+      blockId: 'text-3',
+      kind: 'text',
+      offset: 1,
+    })
+    expect(result.blocks[0]).toMatchObject({ id: 'text-1', kind: 'text', text: '前面后面' })
+    expect(result.cursor).toEqual({ blockId: 'text-1', kind: 'text', offset: 3 })
   })
 
   it('detects content in quotes and typed text but not whitespace', () => {
