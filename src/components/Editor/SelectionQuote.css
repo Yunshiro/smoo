@@ -1,0 +1,149 @@
+.selection-quote-toolbar {
+  position: fixed;
+  z-index: 70;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  color: var(--ink-primary);
+  animation: fade-in var(--motion-enter) var(--ease-out) both;
+}
+
+.selection-quote-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.selection-quote-toolbar button:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+}
+
+.selection-annotation-popover {
+  position: fixed;
+  z-index: 72;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+  color: var(--ink-primary);
+  animation: fade-up var(--motion-enter) var(--ease-out) both;
+}
+
+.selection-annotation-quote {
+  max-height: 72px;
+  overflow: auto;
+  padding: 6px 8px;
+  border-left: 2px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+[data-appearance='dark'] .selection-annotation-quote {
+  background: var(--bg-well);
+}
+
+.selection-annotation-input {
+  width: 100%;
+  min-height: 64px;
+  max-height: 132px;
+  resize: vertical;
+  padding: 7px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  line-height: 1.55;
+  outline: none;
+}
+
+[data-appearance='dark'] .selection-annotation-input {
+  background: var(--bg-surface);
+}
+
+.selection-annotation-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.selection-annotation-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.selection-annotation-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.selection-annotation-actions button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  transition:
+    background var(--motion-fast),
+    opacity var(--motion-fast),
+    scale var(--motion-press) var(--ease-press);
+}
+
+.selection-annotation-actions button:active:not(:disabled) {
+  scale: 0.97;
+}
+
+.selection-annotation-actions .is-ghost {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+}
+
+.selection-annotation-actions .is-ghost:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.selection-annotation-actions .is-primary {
+  border: none;
+  background: var(--btn-bg);
+  color: var(--btn-ink);
+}
+
+.selection-annotation-actions .is-primary:hover:not(:disabled) {
+  background: var(--btn-bg-hover);
+}
+
+.selection-annotation-actions .is-primary:disabled {
+  opacity: 0.4;
+}
