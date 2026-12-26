@@ -309,19 +309,27 @@ function createEditorApi(editor: Editor): LiveEditorApi {
           }
         }
         if (!found) {
-          const positions: number[] = []
+          const positions: (number | null)[] = []
           let combined = ''
+          let previousEnd: number | null = null
           for (const entry of nodes) {
+            if (previousEnd !== null && entry.pos !== previousEnd) {
+              combined += '\n'
+              positions.push(null)
+            }
             for (let i = 0; i < entry.text.length; i += 1) {
+              combined += entry.text[i]
               positions.push(entry.pos + i)
             }
-            combined += entry.text
+            previousEnd = entry.pos + entry.text.length
           }
           const index = combined.indexOf(query)
           if (index >= 0) {
             const from = positions[index]
-            const to = positions[index + query.length - 1] + 1
-            if (typeof from === 'number' && typeof to === 'number') found = { from, to }
+            const toPos = positions[index + query.length - 1]
+            if (typeof from === 'number' && typeof toPos === 'number') {
+              found = { from, to: toPos + 1 }
+            }
           }
         }
         if (!found) return false

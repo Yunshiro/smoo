@@ -452,6 +452,15 @@ export function AgentPanel({
       }
     }
     void load()
+    const refreshPages = () => {
+      void window.smoo
+        .listPages()
+        .then((pages) => {
+          if (!cancelled) setPageCandidates(pages)
+        })
+        .catch(() => {})
+    }
+    const offTree = window.smoo.onTreeChanged(refreshPages)
     const appendApproval = (request: AgentWriteApprovalRequest) => {
       setLines((current) =>
         current.some((line) => line.id === request.id)
@@ -574,6 +583,7 @@ export function AgentPanel({
       offWorkspace()
       offTool()
       offStream()
+      offTree()
       if (pendingApprovalRef.current) {
         void window.smoo.cancelPendingAgentWritePermissions().catch(() => {})
       }

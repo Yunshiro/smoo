@@ -20,11 +20,52 @@ export function detectMentionTrigger(text: string, caret: number): MentionTrigge
   const before = text.slice(0, position)
   const at = before.lastIndexOf('@')
   if (at < 0) return null
-  const query = before.slice(at + 1)
-  if (query.length > 60 || /[\s@]/.test(query)) return null
   const previous = at > 0 ? before[at - 1] : ''
   if (/[A-Za-z0-9._-]/.test(previous)) return null
-  return { start: at, end: position, query }
+  let tokenEnd = at + 1
+  while (tokenEnd < text.length && !/[\s@]/.test(text[tokenEnd])) tokenEnd += 1
+  if (tokenEnd - (at + 1) > 60) return null
+  if (position > tokenEnd) return null
+  const query = text.slice(at + 1, tokenEnd)
+  return { start: at, end: tokenEnd, query }
+}
+
+export function validateCitationPath(input: string): string | null {
+  const relative = input
+    .replace(/\\/g, '/')
+    .trim()
+    .replace(/^\.?\//, '')
+  if (!relative || !/\.md$/i.test(relative)) return null
+  const segments = relative.split('/')
+  if (segments.some((segment) => !segment || segment === '.' || segment === '..')) return null
+  return relative
+}
+
+export function stripMarkdownFormatting(text: string) {
+  return text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`{1,3}([^`]+)`{1,3}/g, '$1')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/~~(.*?)~~/g, '$1')
+    .replace(/(\*|_)(.*?)\1/g, '$2')
+    .replace(/^\s{0,3}(#{1,6}|>|[-+*]|\d+\.)\s+/gm, '')
+    .trim()
+}
+
+export function countQuoteOccurrences(text: string, quote: string) {
+  const haystack = text.replace(/\r\n/g, '\n')
+  const needle = quote.replace(/\r\n/g, '\n').trim()
+  if (!needle) return 0
+  let count = 0
+  let from = 0
+  while (from <= haystack.length - needle.length) {
+    const index = haystack.indexOf(needle, from)
+    if (index < 0) break
+    count += 1
+    from = index + 1
+  }
+  return count
 }
 
 export function filterPageCandidates(

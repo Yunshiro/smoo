@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  countQuoteOccurrences,
   detectMentionTrigger,
   extractCitationTarget,
   filterPageCandidates,
   renderCitationLinks,
+  stripMarkdownFormatting,
+  validateCitationPath,
 } from './pageMentions'
 
 const pages = [
@@ -20,6 +23,11 @@ describe('page mentions', () => {
       start: 2,
       end: 5,
       query: '图像',
+    })
+    expect(detectMentionTrigger('@图像编码', 4)).toEqual({
+      start: 0,
+      end: 5,
+      query: '图像编码',
     })
     expect(detectMentionTrigger('a@b.com', 3)).toBeNull()
     expect(detectMentionTrigger('对照 @图像 和', 10)).toBeNull()
@@ -56,5 +64,22 @@ describe('page mentions', () => {
     })
     expect(extractCitationTarget('#smoo-cite?path=notes%2F图像编码.md&quote=')).toBeNull()
     expect(extractCitationTarget('https://example.com')).toBeNull()
+  })
+
+  it('validates citation paths and rejects traversal or non-markdown paths', () => {
+    expect(validateCitationPath('notes\\图像编码.md')).toBe('notes/图像编码.md')
+    expect(validateCitationPath('./notes/a.md')).toBe('notes/a.md')
+    expect(validateCitationPath('../secret.md')).toBeNull()
+    expect(validateCitationPath('notes/../../a.md')).toBeNull()
+    expect(validateCitationPath('/etc/passwd')).toBeNull()
+    expect(validateCitationPath('notes/a.txt')).toBeNull()
+  })
+
+  it('strips markdown formatting and counts quote occurrences in page body', () => {
+    expect(stripMarkdownFormatting('**重要条件** 与 `code`')).toBe('重要条件 与 code')
+    expect(stripMarkdownFormatting('- [链接](https://example.com) 说明')).toBe('链接 说明')
+    const body = '第一段 **重要条件**\n\n第二段 重要条件'
+    expect(countQuoteOccurrences(body, '重要条件')).toBe(2)
+    expect(countQuoteOccurrences(body, '**重要条件**')).toBe(1)
   })
 })

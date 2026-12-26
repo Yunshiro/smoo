@@ -40,11 +40,12 @@ import { useWorkspace } from './hooks/useWorkspace'
 import { useResizableWidth } from './hooks/useResizableWidth'
 import { usePresence } from './hooks/usePresence'
 import { useWritingStats } from './hooks/useWritingStats'
-import { titleFromFileName } from './lib/pageTitle'
+import { splitPage, titleFromFileName } from './lib/pageTitle'
 import { fileBasename, fileParentDir, flattenFiles, pathCompareKey, samePath } from './lib/tree'
 import { modShortcutLabel } from './lib/platform'
 import type { AgentQuoteInput, AgentQuoteRequest } from './lib/agentDraft'
 import type { CitationTarget } from './lib/pageMentions'
+import { countQuoteOccurrences, validateCitationPath } from './lib/pageMentions'
 import './styles/app.css'
 
 function firstFile(nodes: TreeNode[]): string | null {
@@ -162,7 +163,11 @@ export default function App() {
     null,
   )
   const [agentQuoteRequests, setAgentQuoteRequests] = useState<AgentQuoteRequest[]>([])
-  const [locateRequest, setLocateRequest] = useState<{ key: number; quote: string } | null>(null)
+  const [locateRequest, setLocateRequest] = useState<{
+    key: number
+    quote: string
+    path: string
+  } | null>(null)
   const [citationNotice, setCitationNotice] = useState<{
     absolutePath: string
     message: string
@@ -312,6 +317,7 @@ export default function App() {
 
   const handleSelect = useCallback((path: string) => {
     flushPage()
+    setLocateRequest(null)
     setDocTitle(null)
     setActivePath(path)
     setScreen('editor')
@@ -330,16 +336,8 @@ export default function App() {
     async (target: CitationTarget) => {
       const currentRoot = rootRef.current
       if (!currentRoot) return
-      const relative = target.path
-        .replace(/\\/g, '/')
-        .trim()
-        .replace(/^\.?\//, '')
-      const segments = relative.split('/')
-      if (
-        !relative ||
-        !/\.md$/i.test(relative) ||
-        segments.some((segment) => !segment || segment === '.' || segment === '..')
-      ) {
+      const relative = validateCitationPath(target.path)
+      if (!relative) {
         notify('引用页面路径无效或不在当前工作区', 'error')
         return
       }
@@ -361,14 +359,12 @@ export default function App() {
         return
       }
       const quote = target.quote.replace(/\r\n/g, '\n').trim()
-      const normalized = content.replace(/\r\n/g, '\n')
-      const first = quote ? normalized.indexOf(quote) : -1
-      const second = first >= 0 ? normalized.indexOf(quote, first + quote.length) : -1
-      if (first < 0 || second >= 0) {
+      const occurrences = countQuoteOccurrences(splitPage(content).body, quote)
+      if (occurrences !== 1) {
         setCitationNotice({
           absolutePath,
           message:
-            first < 0
+            occurrences === 0
               ? '原文可能已变动，无法可靠定位到对应段落。是否打开原页面查看最新内容？'
               : '原文中该片段出现多次，无法确定对应段落。是否打开原页面自行核对？',
         })
@@ -378,10 +374,16 @@ export default function App() {
       setDocTitle(null)
       setScreen('editor')
       setActivePath(absolutePath)
-      setLocateRequest({ key: Date.now() + Math.random(), quote })
+      setLocateRequest({ key: Date.now() + Math.random(), quote, path: absolutePath })
     },
     [flushPage, notify],
   )
+
+  useEffect(() => {
+    if (locateRequest && (!activePath || !samePath(activePath, locateRequest.path))) {
+      setLocateRequest(null)
+    }
+  }, [activePath, locateRequest])
 
   useEffect(() => {
     window.smoo.setActiveDocument(screen === 'editor' ? activePath : null)

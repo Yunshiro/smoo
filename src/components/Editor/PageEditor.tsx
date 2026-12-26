@@ -33,6 +33,7 @@ import {
   sourceSelectionAnchor,
   type SelectionAnchor,
 } from '../../lib/selectionPlacement'
+import { stripMarkdownFormatting } from '../../lib/pageMentions'
 import './PageTitle.css'
 import './SelectionQuote.css'
 
@@ -41,7 +42,7 @@ type Props = {
   onRenamed: (newPath: string, oldPath: string) => void
   onTitleChange?: (title: string) => void
   onQuoteToAgent?: (quote: AgentQuoteInput) => void
-  locateRequest?: { key: number; quote: string } | null
+  locateRequest?: { key: number; quote: string; path?: string } | null
   onLocateHandled?: (key: number) => void
   agentEnabled: boolean
   agentOpen: boolean
@@ -208,40 +209,61 @@ export function PageEditor({
   onTitleChangeRef.current = onTitleChange
   onLocateHandledRef.current = onLocateHandled
 
-  const tryLocateQuote = useCallback((request: { key: number; quote: string }, api?: LiveEditorApi | null) => {
-    if (locateHandledRef.current === request.key) return
-    const quote = request.quote.trim()
-    if (!quote) return
-    if (sourceModeRef.current) {
-      const text = bodyRef.current
-      const index = text.indexOf(quote)
-      locateHandledRef.current = request.key
-      onLocateHandledRef.current?.(request.key)
-      if (index < 0) {
+  const tryLocateQuote = useCallback(
+    (request: { key: number; quote: string; path?: string }, api?: LiveEditorApi | null) => {
+      if (locateHandledRef.current === request.key) return
+      const quote = request.quote.trim()
+      if (!quote) return
+      const candidates = [quote, stripMarkdownFormatting(quote)].filter(
+        (value, index, list) => value && list.indexOf(value) === index,
+      )
+      if (sourceModeRef.current) {
+        const text = bodyRef.current
+        let index = -1
+        for (const candidate of candidates) {
+          index = text.indexOf(candidate)
+          if (index >= 0) {
+            locateHandledRef.current = request.key
+            onLocateHandledRef.current?.(request.key)
+            const area = sourceAreaRef.current
+            if (area) {
+              area.focus()
+              area.setSelectionRange(index, index + candidate.length)
+              const line = text.slice(0, index).split('\n').length
+              const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 24
+              area.scrollTop = Math.max(0, (line - 1) * lineHeight - area.clientHeight * 0.35)
+            }
+            return
+          }
+        }
+        locateHandledRef.current = request.key
+        onLocateHandledRef.current?.(request.key)
         notifyRef.current('已打开原页面，但未能定位到对应段落', 'info')
         return
       }
-      const area = sourceAreaRef.current
-      if (area) {
-        area.focus()
-        area.setSelectionRange(index, index + quote.length)
-        const line = text.slice(0, index).split('\n').length
-        const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 24
-        area.scrollTop = Math.max(0, (line - 1) * lineHeight - area.clientHeight * 0.35)
+      const target = api ?? liveApiRef.current
+      if (!target) return
+      locateHandledRef.current = request.key
+      onLocateHandledRef.current?.(request.key)
+      const located = candidates.some((candidate) => target.locateText(candidate))
+      if (!located) {
+        notifyRef.current('已打开原页面，但未能定位到对应段落', 'info')
+      }
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!locateRequest) return
+    if (locateRequest.path && !samePath(locateRequest.path, filePath)) return
+    if (loadError) {
+      if (locateHandledRef.current !== locateRequest.key) {
+        locateHandledRef.current = locateRequest.key
+        onLocateHandledRef.current?.(locateRequest.key)
       }
       return
     }
-    const target = api ?? liveApiRef.current
-    if (!target) return
-    locateHandledRef.current = request.key
-    onLocateHandledRef.current?.(request.key)
-    if (!target.locateText(quote)) {
-      notifyRef.current('已打开原页面，但未能定位到对应段落', 'info')
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!locateRequest || loading || loadError) return
+    if (loading) return
     if (!loadedRef.current || !samePath(filePath, currentPathRef.current)) return
     tryLocateQuote(locateRequest)
   }, [locateRequest, loading, loadError, sourceMode, pageKey, filePath, tryLocateQuote])
@@ -729,7 +751,12 @@ export function PageEditor({
         })
       }
       const locate = locateRequestRef.current
-      if (locate && loadedRef.current && !sourceModeRef.current) {
+      if (
+        locate &&
+        loadedRef.current &&
+        !sourceModeRef.current &&
+        (!locate.path || samePath(locate.path, currentPathRef.current))
+      ) {
         tryLocateQuote(locate, api)
       }
     },
