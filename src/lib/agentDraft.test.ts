@@ -101,4 +101,16 @@ describe('agent draft blocks', () => {
       ].join('\n\n'),
     )
   })
+
+  it('adds selected page metadata and citation instructions before the draft', () => {
+    const prompt = formatDraftForAgent([createTextBlock('对照这两篇')], [
+      { path: '/w/notes/图像编码.md', relativePath: 'notes/图像编码.md', title: '图像编码' },
+      { path: '/w/归档/图像编码.md', relativePath: '归档/图像编码.md', title: '图像编码' },
+    ])
+    expect(prompt).toContain('[已选笔记]\n- 《图像编码》 notes/图像编码.md\n- 《图像编码》 归档/图像编码.md')
+    expect(prompt).toContain('[[cite:相对路径|原文连续摘录]]')
+    expect(prompt).toContain('推测')
+    expect(prompt).toContain('待确认')
+    expect(prompt.endsWith('\n\n对照这两篇')).toBe(true)
+  })
 })

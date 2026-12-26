@@ -2,6 +2,10 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   AgentContextSnapshot,
   AgentHistory,
+  AgentQuizInput,
+  AgentQuizStreamEvent,
+  AgentSideQuestionInput,
+  AgentSideStreamEvent,
   AgentStatus,
   AgentStreamEvent,
   AgentToolActivity,
@@ -24,6 +28,7 @@ import type {
   TreeNode,
   UpdateState,
   WorkspaceCommand,
+  WorkspacePageSummary,
   WorkspaceState,
   WritingStats,
 } from './types'
@@ -52,6 +57,7 @@ export type SmooApi = {
   setActiveDocument: (filePath: string | null) => void
   setEditorSelection: (text: string) => void
   searchContent: (query: string) => Promise<SearchHit[]>
+  listPages: () => Promise<WorkspacePageSummary[]>
   onTreeChanged: (cb: () => void) => () => void
   onFileChanged: (cb: (paths: string[]) => void) => () => void
   onWorkspaceChanged: (cb: () => void) => () => void
@@ -75,6 +81,12 @@ export type SmooApi = {
   }) => Promise<AgentStatus>
   promptAgent: (filePath: string | null, text: string) => Promise<void>
   abortAgent: () => Promise<void>
+  askAgentSide: (input: AgentSideQuestionInput) => Promise<void>
+  abortAgentSide: (requestId: string) => Promise<void>
+  onAgentSideStream: (cb: (event: AgentSideStreamEvent) => void) => () => void
+  askAgentQuiz: (input: AgentQuizInput) => Promise<void>
+  abortAgentQuiz: (requestId: string) => Promise<void>
+  onAgentQuizStream: (cb: (event: AgentQuizStreamEvent) => void) => () => void
   agentWriteMode: () => Promise<AgentWriteMode>
   setAgentWriteMode: (mode: AgentWriteMode) => Promise<AgentWriteMode>
   pendingAgentWritePermission: () => Promise<AgentWriteApprovalRequest | null>
@@ -162,6 +174,7 @@ const api: SmooApi = {
   setActiveDocument: (filePath) => ipcRenderer.send('documents:set-active', filePath),
   setEditorSelection: (text) => ipcRenderer.send('documents:set-selection', text),
   searchContent: (query) => ipcRenderer.invoke('search:content', query),
+  listPages: () => ipcRenderer.invoke('documents:list-pages'),
   onTreeChanged: (cb) => {
     const handler = () => cb()
     ipcRenderer.on('workspace:tree-changed', handler)
@@ -196,6 +209,20 @@ const api: SmooApi = {
   saveAgentKey: (input) => ipcRenderer.invoke('agent:save-key', input),
   promptAgent: (filePath, text) => ipcRenderer.invoke('agent:prompt', filePath, text),
   abortAgent: () => ipcRenderer.invoke('agent:abort'),
+  askAgentSide: (input) => ipcRenderer.invoke('agent:side-ask', input),
+  abortAgentSide: (requestId) => ipcRenderer.invoke('agent:side-abort', requestId),
+  onAgentSideStream: (cb) => {
+    const handler = (_event: unknown, payload: AgentSideStreamEvent) => cb(payload)
+    ipcRenderer.on('agent:side-stream', handler)
+    return () => ipcRenderer.removeListener('agent:side-stream', handler)
+  },
+  askAgentQuiz: (input) => ipcRenderer.invoke('agent:quiz-ask', input),
+  abortAgentQuiz: (requestId) => ipcRenderer.invoke('agent:quiz-abort', requestId),
+  onAgentQuizStream: (cb) => {
+    const handler = (_event: unknown, payload: AgentQuizStreamEvent) => cb(payload)
+    ipcRenderer.on('agent:quiz-stream', handler)
+    return () => ipcRenderer.removeListener('agent:quiz-stream', handler)
+  },
   agentWriteMode: () => ipcRenderer.invoke('agent:get-write-mode'),
   setAgentWriteMode: (mode) => ipcRenderer.invoke('agent:set-write-mode', mode),
   pendingAgentWritePermission: () => ipcRenderer.invoke('agent:pending-write-permission'),

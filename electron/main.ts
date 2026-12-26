@@ -7,6 +7,8 @@ import { existsSync, readFileSync, statSync, watch, writeFileSync, type FSWatche
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import type {
+  AgentQuizInput,
+  AgentSideQuestionInput,
   AgentStreamEvent,
   AgentWriteApprovalRequest,
   AgentWriteApprovalResolution,
@@ -17,7 +19,12 @@ import type {
   SearchHit,
   TreeNode,
 } from './types'
-import { configureDocumentService, setActiveDocument, setSelectionText } from './documentService'
+import {
+  configureDocumentService,
+  listPages,
+  setActiveDocument,
+  setSelectionText,
+} from './documentService'
 import { getWritingStats, recordEditorWrite } from './writingStats'
 import { loadStore, saveStore, toState } from './workspaceStore'
 import {
@@ -31,6 +38,8 @@ import {
   type AgentWritePermissionRequest,
   type GitPermissionRequest,
 } from './agentSession'
+import { abortAllSideQuestions, abortSideQuestion, runSideQuestion } from './sideQuestion'
+import { abortAllQuizRequests, abortQuizRequest, runQuizRequest } from './quiz'
 import { appendAgentSessionEvent, nowIso } from './agentSessionStore'
 import {
   assertInsideRootReal,
@@ -302,6 +311,8 @@ async function respondAgentWritePermission(
 
 function resetAgentSessionSafe() {
   cancelPendingWriteApprovals()
+  abortAllSideQuestions()
+  abortAllQuizRequests()
   resetAgentSession()
 }
 
@@ -1235,6 +1246,12 @@ ipcMain.on('documents:set-selection', (_event, text: string) => {
   setSelectionText(text)
 })
 
+ipcMain.handle('documents:list-pages', async () => {
+  const root = activeRoot()
+  if (!root) return []
+  return listPages(root)
+})
+
 ipcMain.handle('workspace:get-state', () => toState(store))
 
 ipcMain.handle('workspace:switch', async (_e, folderPath: string) => {
@@ -1733,6 +1750,34 @@ ipcMain.handle('agent:clear-conversation', async () => {
 ipcMain.handle('agent:abort', () => {
   cancelPendingWriteApprovals()
   abortAgentRun()
+})
+
+ipcMain.handle('agent:side-ask', async (_e, input: AgentSideQuestionInput) => {
+  const root = activeRoot()
+  if (!root) throw new Error('没有打开工作区')
+  await runSideQuestion({
+    root,
+    request: input,
+    emit: (event) => mainWindow?.webContents.send('agent:side-stream', event),
+  })
+})
+
+ipcMain.handle('agent:side-abort', (_e, requestId: string) => {
+  abortSideQuestion(requestId)
+})
+
+ipcMain.handle('agent:quiz-ask', async (_e, input: AgentQuizInput) => {
+  const root = activeRoot()
+  if (!root) throw new Error('没有打开工作区')
+  await runQuizRequest({
+    root,
+    request: input,
+    emit: (event) => mainWindow?.webContents.send('agent:quiz-stream', event),
+  })
+})
+
+ipcMain.handle('agent:quiz-abort', (_e, requestId: string) => {
+  abortQuizRequest(requestId)
 })
 
 ipcMain.handle('agent:pending-write-permission', () => {

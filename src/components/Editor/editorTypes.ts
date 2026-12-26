@@ -16,6 +16,8 @@ export type ReplaceReport = FindReport & {
   replaced: number
 }
 
+export type LocateTextResult = 'found' | 'ambiguous' | 'missing'
+
 export type LiveEditorApi = {
   find: (query: string, options: SearchOptions, index: number | null) => FindReport
   replace: (
@@ -29,6 +31,7 @@ export type LiveEditorApi = {
   scrollToPosition: (pos: number, select: boolean) => void
   focus: () => void
   getOutline: () => OutlineHeading[]
+  locateText: (text: string) => LocateTextResult
 }
 
 export type SelectedImage = {

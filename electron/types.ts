@@ -83,11 +83,59 @@ export type AgentStreamEvent =
   | { type: 'done'; id: string; stopped?: boolean }
   | { type: 'error'; id: string; message: string }
 
+export type AgentSideHistoryTurn = {
+  role: 'user' | 'assistant'
+  text: string
+}
+
+export type AgentSideQuestionInput = {
+  requestId: string
+  selection: string
+  context: string
+  selectionOffset?: number
+  question: string
+  history: AgentSideHistoryTurn[]
+}
+
+export type AgentSideStreamEvent =
+  | { requestId: string; type: 'start' }
+  | { requestId: string; type: 'delta'; text: string }
+  | { requestId: string; type: 'done'; stopped?: boolean }
+  | { requestId: string; type: 'error'; message: string }
+
+export type AgentQuizHistoryTurn = {
+  question: string
+  answer: string
+  result: 'correct' | 'incorrect' | 'revealed'
+  hintUsed: boolean
+  viewedExplanation?: boolean
+}
+
+export type AgentQuizAction = 'question' | 'check' | 'reveal'
+
+export type AgentQuizInput = {
+  requestId: string
+  action: AgentQuizAction
+  selection: string
+  context: string
+  history: AgentQuizHistoryTurn[]
+  question?: string
+  answer?: string
+}
+
+export type AgentQuizStreamEvent = AgentSideStreamEvent
+
 export type SearchHit = {
   path: string
   title: string
   line: number
   snippet: string
+}
+
+export type WorkspacePageSummary = {
+  path: string
+  relativePath: string
+  title: string
 }
 
 export type CliStatus = {

@@ -136,11 +136,22 @@ export async function listWorkspacePageFiles(root: string, limit = 1200): Promis
 
 export async function listPages(root: string): Promise<PageSummary[]> {
   const files = await listWorkspacePageFiles(root)
-  return files.map((file) => ({
-    path: file,
-    relativePath: toRelativePath(root, file),
-    title: titleFromFileName(path.basename(file)),
-  }))
+  const pages: PageSummary[] = []
+  for (const file of files) {
+    let title = titleFromFileName(path.basename(file))
+    try {
+      const page = splitPage(await readTextFile(file))
+      if (page.title) title = page.title
+    } catch {
+      // Fall back to the file name when a page disappears or cannot be read.
+    }
+    pages.push({
+      path: file,
+      relativePath: toRelativePath(root, file),
+      title,
+    })
+  }
+  return pages
 }
 
 export async function readPage(
