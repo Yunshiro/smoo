@@ -56,10 +56,12 @@ import {
   filterPageCandidates,
   reconcilePageRefs,
   renderCitationLinks,
+  sliceContextAroundSelection,
   type CitationTarget,
 } from '../../lib/pageMentions'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useToast } from '../Toast/Toast'
+import { SideQuestionPanel, type SideQuestionTarget } from './SideQuestionPanel'
 import './AgentPanel.css'
 
 type ChatLine = AgentChatLine
@@ -297,9 +299,12 @@ export function AgentPanel({
   const [approvalBusy, setApprovalBusy] = useState(false)
   const [replySelection, setReplySelection] = useState<{
     text: string
+    context: string
+    selectionOffset?: number
     left: number
     top: number
   } | null>(null)
+  const [sideTarget, setSideTarget] = useState<SideQuestionTarget | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
   const composeRef = useRef<HTMLDivElement>(null)
   const cursorRef = useRef<DraftCursor | null>(null)
@@ -418,10 +423,34 @@ export function AgentPanel({
         setReplySelection(null)
         return
       }
-      const rect = selection.getRangeAt(0).getBoundingClientRect()
+      const range = selection.getRangeAt(0)
+      const markdown = anchorEl.closest('.agent-markdown') as HTMLElement | null
+      const rawContext = markdown?.textContent || markdown?.innerText || text
+      let rawOffset = -1
+      if (markdown && markdown.contains(range.startContainer)) {
+        const before = document.createRange()
+        before.selectNodeContents(markdown)
+        before.setEnd(range.startContainer, range.startOffset)
+        const rawSelected = selection.toString()
+        const leading = rawSelected.length - rawSelected.trimStart().length
+        rawOffset = before.toString().length + leading
+      }
+      const sliced = sliceContextAroundSelection(
+        rawContext,
+        text,
+        40000,
+        rawOffset >= 0 ? rawOffset : undefined,
+      )
+      const leadingTrim = sliced.context.length - sliced.context.trimStart().length
+      const context = sliced.context.trim()
+      const selectionOffset =
+        sliced.selectionOffset >= 0
+          ? Math.max(0, sliced.selectionOffset - leadingTrim)
+          : undefined
+      const rect = range.getBoundingClientRect()
       const left = Math.min(Math.max(rect.left + rect.width / 2, 88), window.innerWidth - 88)
       const top = rect.top > 64 ? rect.top - 40 : rect.bottom + 8
-      setReplySelection({ text, left, top })
+      setReplySelection({ text, context, selectionOffset, left, top })
     }
     const clearReplySelection = () => setReplySelection(null)
     document.addEventListener('selectionchange', updateReplySelection)
@@ -534,6 +563,7 @@ export function AgentPanel({
       setApprovalBusy(false)
       setReplySelection(null)
       pageRefsRef.current = []
+      setSideTarget(null)
       setPageRefs([])
       setMention(null)
       void load()
@@ -1448,9 +1478,31 @@ export function AgentPanel({
               <Quote size={12} strokeWidth={2} />
               引用到对话
             </button>
+            <button
+              type="button"
+              disabled={!status.configured}
+              title={status.configured ? '开一个临时小问答' : '先保存接口配置'}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                const current = replySelection
+                setReplySelection(null)
+                window.getSelection()?.removeAllRanges()
+                setSideTarget({
+                  text: current.text,
+                  context: current.context,
+                  selectionOffset: current.selectionOffset,
+                })
+              }}
+            >
+              <Sparkles size={12} strokeWidth={2} />
+              顺便问
+            </button>
           </div>,
           document.body,
         )}
+      {sideTarget && (
+        <SideQuestionPanel target={sideTarget} onClose={() => setSideTarget(null)} />
+      )}
       <ConfirmDialog
         open={confirmingClear}
         title="清空当前对话？"

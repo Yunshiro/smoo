@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  contextAroundSelection,
   countQuoteOccurrences,
   detectMentionTrigger,
   extractCitationTarget,
@@ -154,5 +155,25 @@ describe('page mentions', () => {
     })
     expect(reconcilePageRefs([], pages)).toEqual({ refs: [], dropped: [] })
     expect(reconcilePageRefs(refs, [])).toEqual({ refs: [], dropped: refs })
+  })
+
+  it('slices context around the selected text instead of truncating the prefix', () => {
+    const selection = '位于末尾的选文'
+    const context = `${'很长的前文'.repeat(50)}${selection}${'很长的后文'.repeat(10)}`
+    const clipped = contextAroundSelection(context, selection, 80)
+    expect(clipped.length).toBe(80)
+    expect(clipped).toContain(selection)
+  })
+
+  it('centers context on the selected occurrence when the phrase repeats', () => {
+    const selection = '关键条件'
+    const context = `${'开头'.repeat(200)}【第一次】${selection}${'中间'.repeat(200)}【第二次】${selection}${'结尾'.repeat(200)}`
+    const first = context.indexOf(selection)
+    const second = context.lastIndexOf(selection)
+    const centeredOnSecond = contextAroundSelection(context, selection, 60, second)
+    expect(centeredOnSecond).toContain(selection)
+    expect(centeredOnSecond).toContain('【第二次】')
+    expect(centeredOnSecond).not.toContain('【第一次】')
+    expect(contextAroundSelection(context, selection, 60, first)).toContain('【第一次】')
   })
 })

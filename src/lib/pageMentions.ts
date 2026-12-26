@@ -68,6 +68,45 @@ export function countQuoteOccurrences(text: string, quote: string) {
   return count
 }
 
+function resolveSelectionIndex(context: string, needle: string, selectionOffset?: number) {
+  if (!needle) return -1
+  if (typeof selectionOffset === 'number' && Number.isFinite(selectionOffset)) {
+    const offset = Math.max(0, Math.min(context.length, Math.floor(selectionOffset)))
+    if (context.startsWith(needle, offset)) return offset
+  }
+  return context.indexOf(needle)
+}
+
+export function sliceContextAroundSelection(
+  context: string,
+  selection: string,
+  maxChars: number,
+  selectionOffset?: number,
+): { context: string; selectionOffset: number } {
+  const limit = Math.max(1, Math.floor(maxChars))
+  const needle = selection.trim()
+  const index = resolveSelectionIndex(context, needle, selectionOffset)
+  if (context.length <= limit) return { context, selectionOffset: index }
+  if (index < 0) return { context: context.slice(0, limit), selectionOffset: -1 }
+  const beforeBudget = Math.floor(Math.max(0, limit - needle.length) * 0.55)
+  let start = Math.max(0, index - beforeBudget)
+  const end = Math.min(context.length, start + limit)
+  if (end - start < limit) start = Math.max(0, end - limit)
+  return {
+    context: context.slice(start, Math.min(context.length, start + limit)),
+    selectionOffset: index - start,
+  }
+}
+
+export function contextAroundSelection(
+  context: string,
+  selection: string,
+  maxChars: number,
+  selectionOffset?: number,
+) {
+  return sliceContextAroundSelection(context, selection, maxChars, selectionOffset).context
+}
+
 export function filterPageCandidates(
   pages: PageCandidate[],
   query: string,

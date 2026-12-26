@@ -1049,9 +1049,13 @@
   white-space: nowrap;
 }
 
-.agent-reply-quote-toolbar button:hover {
+.agent-reply-quote-toolbar button:hover:not(:disabled) {
   background: var(--bg-hover);
   border-color: var(--border-subtle);
+}
+
+.agent-reply-quote-toolbar button:disabled {
+  opacity: 0.4;
 }
 
 .agent-input-shell textarea {

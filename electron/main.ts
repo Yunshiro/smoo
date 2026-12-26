@@ -7,6 +7,7 @@ import { existsSync, readFileSync, statSync, watch, writeFileSync, type FSWatche
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import type {
+  AgentSideQuestionInput,
   AgentStreamEvent,
   AgentWriteApprovalRequest,
   AgentWriteApprovalResolution,
@@ -36,6 +37,7 @@ import {
   type AgentWritePermissionRequest,
   type GitPermissionRequest,
 } from './agentSession'
+import { abortAllSideQuestions, abortSideQuestion, runSideQuestion } from './sideQuestion'
 import { appendAgentSessionEvent, nowIso } from './agentSessionStore'
 import {
   assertInsideRootReal,
@@ -307,6 +309,7 @@ async function respondAgentWritePermission(
 
 function resetAgentSessionSafe() {
   cancelPendingWriteApprovals()
+  abortAllSideQuestions()
   resetAgentSession()
 }
 
@@ -1744,6 +1747,20 @@ ipcMain.handle('agent:clear-conversation', async () => {
 ipcMain.handle('agent:abort', () => {
   cancelPendingWriteApprovals()
   abortAgentRun()
+})
+
+ipcMain.handle('agent:side-ask', async (_e, input: AgentSideQuestionInput) => {
+  const root = activeRoot()
+  if (!root) throw new Error('没有打开工作区')
+  await runSideQuestion({
+    root,
+    request: input,
+    emit: (event) => mainWindow?.webContents.send('agent:side-stream', event),
+  })
+})
+
+ipcMain.handle('agent:side-abort', (_e, requestId: string) => {
+  abortSideQuestion(requestId)
 })
 
 ipcMain.handle('agent:pending-write-permission', () => {
