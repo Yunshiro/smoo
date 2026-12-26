@@ -68,6 +68,19 @@ export function countQuoteOccurrences(text: string, quote: string) {
   return count
 }
 
+export function contextAroundSelection(context: string, selection: string, maxChars: number) {
+  const limit = Math.max(1, Math.floor(maxChars))
+  if (context.length <= limit) return context
+  const needle = selection.trim()
+  const index = needle ? context.indexOf(needle) : -1
+  if (index < 0) return context.slice(0, limit)
+  const beforeBudget = Math.floor(Math.max(0, limit - needle.length) * 0.55)
+  let start = Math.max(0, index - beforeBudget)
+  const end = Math.min(context.length, start + limit)
+  if (end - start < limit) start = Math.max(0, end - limit)
+  return context.slice(start, Math.min(context.length, start + limit))
+}
+
 export function filterPageCandidates(
   pages: PageCandidate[],
   query: string,

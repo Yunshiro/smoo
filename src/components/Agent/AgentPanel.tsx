@@ -51,6 +51,7 @@ import {
 } from '../../lib/agentDraft'
 import { scrollTopToReveal } from '../../lib/scrollReveal'
 import {
+  contextAroundSelection,
   detectMentionTrigger,
   extractCitationTarget,
   filterPageCandidates,
@@ -422,7 +423,11 @@ export function AgentPanel({
         return
       }
       const markdown = anchorEl.closest('.agent-markdown') as HTMLElement | null
-      const context = (markdown?.innerText || markdown?.textContent || text).trim()
+      const context = contextAroundSelection(
+        markdown?.innerText || markdown?.textContent || text,
+        text,
+        40000,
+      ).trim()
       const rect = selection.getRangeAt(0).getBoundingClientRect()
       const left = Math.min(Math.max(rect.left + rect.width / 2, 88), window.innerWidth - 88)
       const top = rect.top > 64 ? rect.top - 40 : rect.bottom + 8
