@@ -61,6 +61,7 @@ import { markdownFeaturePlugins } from './markdownFeatures'
 import type {
   FindReport,
   LiveEditorApi,
+  LocateTextResult,
   OutlineHeading,
   ReplaceReport,
   SelectedImage,
@@ -293,53 +294,46 @@ function createEditorApi(editor: Editor): LiveEditorApi {
     },
     locateText(text) {
       const query = text.trim()
-      if (!query) return false
-      return withView((view) => {
+      if (!query) return 'missing'
+      return withView((view): LocateTextResult => {
         const doc = view.state.doc
-        const nodes: { pos: number; text: string }[] = []
+        const positions: (number | null)[] = []
+        let combined = ''
+        let previousEnd: number | null = null
         doc.descendants((node, pos) => {
-          if (node.isText && node.text) nodes.push({ pos, text: node.text })
+          if (!node.isText || !node.text) return
+          if (previousEnd !== null && pos !== previousEnd) {
+            combined += '\n'
+            positions.push(null)
+          }
+          for (let i = 0; i < node.text.length; i += 1) {
+            combined += node.text[i]
+            positions.push(pos + i)
+          }
+          previousEnd = pos + node.text.length
         })
-        let found: { from: number; to: number } | null = null
-        for (const entry of nodes) {
-          const index = entry.text.indexOf(query)
-          if (index >= 0) {
-            found = { from: entry.pos + index, to: entry.pos + index + query.length }
-            break
+        const matches: { from: number; to: number }[] = []
+        let searchFrom = 0
+        while (searchFrom <= combined.length - query.length) {
+          const index = combined.indexOf(query, searchFrom)
+          if (index < 0) break
+          const from = positions[index]
+          const toPos = positions[index + query.length - 1]
+          if (typeof from === 'number' && typeof toPos === 'number') {
+            matches.push({ from, to: toPos + 1 })
+            if (matches.length > 1) return 'ambiguous'
           }
+          searchFrom = index + 1
         }
-        if (!found) {
-          const positions: (number | null)[] = []
-          let combined = ''
-          let previousEnd: number | null = null
-          for (const entry of nodes) {
-            if (previousEnd !== null && entry.pos !== previousEnd) {
-              combined += '\n'
-              positions.push(null)
-            }
-            for (let i = 0; i < entry.text.length; i += 1) {
-              combined += entry.text[i]
-              positions.push(entry.pos + i)
-            }
-            previousEnd = entry.pos + entry.text.length
-          }
-          const index = combined.indexOf(query)
-          if (index >= 0) {
-            const from = positions[index]
-            const toPos = positions[index + query.length - 1]
-            if (typeof from === 'number' && typeof toPos === 'number') {
-              found = { from, to: toPos + 1 }
-            }
-          }
-        }
-        if (!found) return false
+        if (matches.length === 0) return 'missing'
+        const found = matches[0]
         const selection = TextSelection.create(doc, found.from, found.to)
         view.dispatch(view.state.tr.setSelection(selection).scrollIntoView())
         const dom = view.domAtPos(found.from)
         const el = dom.node instanceof HTMLElement ? dom.node : dom.node.parentElement
         el?.scrollIntoView({ block: 'center', behavior: 'auto' })
         view.focus()
-        return true
+        return 'found'
       })
     },
   }

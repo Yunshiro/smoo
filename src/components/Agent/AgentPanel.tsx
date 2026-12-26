@@ -54,6 +54,7 @@ import {
   detectMentionTrigger,
   extractCitationTarget,
   filterPageCandidates,
+  reconcilePageRefs,
   renderCitationLinks,
   type CitationTarget,
 } from '../../lib/pageMentions'
@@ -260,6 +261,8 @@ export function AgentPanel({
     initialDraftBlocks(emptyDraftIdRef.current),
   )
   const [pageRefs, setPageRefs] = useState<AgentPageRef[]>([])
+  const pageRefsRef = useRef<AgentPageRef[]>([])
+  pageRefsRef.current = pageRefs
   const [pageCandidates, setPageCandidates] = useState<WorkspacePageSummary[]>([])
   const [mention, setMention] = useState<{
     blockId: string
@@ -432,6 +435,20 @@ export function AgentPanel({
   useEffect(() => {
     let cancelled = false
     let loadGeneration = 0
+    const applyPages = (pages: WorkspacePageSummary[]) => {
+      setPageCandidates(pages)
+      const reconciled = reconcilePageRefs(pageRefsRef.current, pages)
+      if (reconciled.dropped.length === 0) return
+      pageRefsRef.current = reconciled.refs
+      setPageRefs(reconciled.refs)
+      const dropped = reconciled.dropped
+      notify(
+        dropped.length === 1
+          ? `已移除失效的笔记引用：《${dropped[0].title || dropped[0].relativePath}》`
+          : `已移除 ${dropped.length} 个失效的笔记引用`,
+        'info',
+      )
+    }
     const load = async () => {
       const generation = ++loadGeneration
       try {
@@ -446,7 +463,7 @@ export function AgentPanel({
         setWriteMode(mode)
         setLines(history.lines)
         setContext(history.context)
-        setPageCandidates(pages)
+        applyPages(pages)
       } catch {
         // Keep the panel usable even if the session file cannot be read.
       }
@@ -456,7 +473,7 @@ export function AgentPanel({
       void window.smoo
         .listPages()
         .then((pages) => {
-          if (!cancelled) setPageCandidates(pages)
+          if (!cancelled) applyPages(pages)
         })
         .catch(() => {})
     }
@@ -516,6 +533,7 @@ export function AgentPanel({
       setRememberApproval(false)
       setApprovalBusy(false)
       setReplySelection(null)
+      pageRefsRef.current = []
       setPageRefs([])
       setMention(null)
       void load()

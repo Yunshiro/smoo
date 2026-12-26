@@ -341,6 +341,7 @@ export default function App() {
         notify('引用页面路径无效或不在当前工作区', 'error')
         return
       }
+      flushPage()
       const separator = window.smoo.platform === 'win32' ? '\\' : '/'
       const absolutePath = `${currentRoot.replace(/[\\/]+$/g, '')}${separator}${relative
         .split('/')
@@ -370,7 +371,6 @@ export default function App() {
         })
         return
       }
-      flushPage()
       setDocTitle(null)
       setScreen('editor')
       setActivePath(absolutePath)

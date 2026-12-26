@@ -4,6 +4,8 @@ import {
   detectMentionTrigger,
   extractCitationTarget,
   filterPageCandidates,
+  pickUniqueQuoteCandidate,
+  reconcilePageRefs,
   renderCitationLinks,
   stripMarkdownFormatting,
   validateCitationPath,
@@ -81,5 +83,76 @@ describe('page mentions', () => {
     const body = '第一段 **重要条件**\n\n第二段 重要条件'
     expect(countQuoteOccurrences(body, '重要条件')).toBe(2)
     expect(countQuoteOccurrences(body, '**重要条件**')).toBe(1)
+  })
+
+  it('only locates a quote candidate when it is unique', () => {
+    const plainFirst = '重点在前\n\n**重点**在后'
+    expect(pickUniqueQuoteCandidate(plainFirst, ['**重点**', '重点'])).toEqual({
+      status: 'found',
+      candidate: '**重点**',
+      index: 6,
+    })
+    const plainTwice = '重点在前\n\n**重点**在后\n\n重点又在后'
+    expect(pickUniqueQuoteCandidate(plainTwice, ['**重点**', '重点'])).toEqual({
+      status: 'found',
+      candidate: '**重点**',
+      index: 6,
+    })
+    expect(pickUniqueQuoteCandidate('只有 **重点** 一次', ['**重点**', '重点'])).toEqual({
+      status: 'found',
+      candidate: '**重点**',
+      index: 3,
+    })
+    expect(pickUniqueQuoteCandidate('**重点** 与 重点', ['**重点**'])).toEqual({
+      status: 'found',
+      candidate: '**重点**',
+      index: 0,
+    })
+    expect(pickUniqueQuoteCandidate('重点在前\n\n重点在后', ['**重点**', '重点'])).toEqual({
+      status: 'ambiguous',
+    })
+    expect(pickUniqueQuoteCandidate('重点只有一处', ['**重点**', '重点'])).toEqual({
+      status: 'found',
+      candidate: '重点',
+      index: 0,
+    })
+    expect(pickUniqueQuoteCandidate('完全无关', ['**重点**', '重点'])).toEqual({
+      status: 'missing',
+    })
+  })
+
+  it('leaves citation markers inside inline and fenced code untouched', () => {
+    const marker = '[[cite:notes/图像编码.md|每个像素用 24 位表示]]'
+    expect(renderCitationLinks(`\`${marker}\``)).toBe(`\`${marker}\``)
+    expect(renderCitationLinks(`\`\`\`md\n${marker}\n\`\`\``)).toBe(
+      `\`\`\`md\n${marker}\n\`\`\``,
+    )
+    expect(renderCitationLinks(`~~~\n${marker}\n~~~`)).toBe(`~~~\n${marker}\n~~~`)
+    const mixed = `正文 ${marker}\n\n\`${marker}\`\n\n\`\`\`\n${marker}\n\`\`\`\n\n结尾 ${marker}`
+    const rendered = renderCitationLinks(mixed)
+    expect(rendered.match(/#smoo-cite\?/g)).toHaveLength(2)
+    expect(rendered).toContain(`\`${marker}\``)
+    expect(rendered).toContain(`\`\`\`\n${marker}\n\`\`\``)
+  })
+
+  it('reconciles page refs against refreshed page candidates', () => {
+    const refs = [
+      { path: '/w/a.md', relativePath: 'a.md', title: 'A' },
+      { path: '/w/b.md', relativePath: 'b.md', title: 'B' },
+    ]
+    const pages = [
+      { path: '/w/a.md', relativePath: 'a.md', title: 'A' },
+      { path: '/w/c.md', relativePath: 'c.md', title: 'C' },
+    ]
+    expect(reconcilePageRefs(refs, pages)).toEqual({
+      refs: [refs[0]],
+      dropped: [refs[1]],
+    })
+    expect(reconcilePageRefs(refs, [...pages, pages[1]])).toEqual({
+      refs: [refs[0]],
+      dropped: [refs[1]],
+    })
+    expect(reconcilePageRefs([], pages)).toEqual({ refs: [], dropped: [] })
+    expect(reconcilePageRefs(refs, [])).toEqual({ refs: [], dropped: refs })
   })
 })

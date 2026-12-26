@@ -33,7 +33,7 @@ import {
   sourceSelectionAnchor,
   type SelectionAnchor,
 } from '../../lib/selectionPlacement'
-import { stripMarkdownFormatting } from '../../lib/pageMentions'
+import { pickUniqueQuoteCandidate, stripMarkdownFormatting } from '../../lib/pageMentions'
 import './PageTitle.css'
 import './SelectionQuote.css'
 
@@ -107,6 +107,19 @@ function lineOffsetAt(text: string, line: number) {
     }
   }
   return text.length
+}
+
+function scrollSourceCanvasToLine(area: HTMLTextAreaElement, line: number) {
+  const canvas = area.closest<HTMLElement>('.page-canvas')
+  if (!canvas) return
+  const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 24
+  const areaRect = area.getBoundingClientRect()
+  const canvasRect = canvas.getBoundingClientRect()
+  const lineTop = areaRect.top + (line - 1) * lineHeight
+  canvas.scrollTo({
+    top: Math.max(0, canvas.scrollTop + lineTop - canvasRect.top - 120),
+    behavior: 'auto',
+  })
 }
 
 function commonPrefixLength(a: string, b: string) {
@@ -219,36 +232,45 @@ export function PageEditor({
       )
       if (sourceModeRef.current) {
         const text = bodyRef.current
-        let index = -1
-        for (const candidate of candidates) {
-          index = text.indexOf(candidate)
-          if (index >= 0) {
-            locateHandledRef.current = request.key
-            onLocateHandledRef.current?.(request.key)
-            const area = sourceAreaRef.current
-            if (area) {
-              area.focus()
-              area.setSelectionRange(index, index + candidate.length)
-              const line = text.slice(0, index).split('\n').length
-              const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 24
-              area.scrollTop = Math.max(0, (line - 1) * lineHeight - area.clientHeight * 0.35)
-            }
-            return
-          }
-        }
+        const result = pickUniqueQuoteCandidate(text, candidates)
         locateHandledRef.current = request.key
         onLocateHandledRef.current?.(request.key)
-        notifyRef.current('已打开原页面，但未能定位到对应段落', 'info')
+        if (result.status === 'found') {
+          const area = sourceAreaRef.current
+          if (area) {
+            const index = text.indexOf(result.candidate)
+            area.focus()
+            area.setSelectionRange(index, index + result.candidate.length)
+            const line = text.slice(0, index).split('\n').length
+            scrollSourceCanvasToLine(area, line)
+          }
+          return
+        }
+        notifyRef.current(
+          result.status === 'ambiguous'
+            ? '无法可靠定位到对应段落，请手动核对'
+            : '已打开原页面，但未能定位到对应段落',
+          'info',
+        )
         return
       }
       const target = api ?? liveApiRef.current
       if (!target) return
       locateHandledRef.current = request.key
       onLocateHandledRef.current?.(request.key)
-      const located = candidates.some((candidate) => target.locateText(candidate))
-      if (!located) {
-        notifyRef.current('已打开原页面，但未能定位到对应段落', 'info')
+      let ambiguous = false
+      for (const candidate of candidates) {
+        const result = target.locateText(candidate)
+        if (result === 'found') return
+        if (result === 'ambiguous') {
+          ambiguous = true
+          break
+        }
       }
+      notifyRef.current(
+        ambiguous ? '无法可靠定位到对应段落，请手动核对' : '已打开原页面，但未能定位到对应段落',
+        'info',
+      )
     },
     [],
   )
@@ -927,14 +949,7 @@ export function PageEditor({
           const offset = lineOffsetAt(bodyRef.current, item.line)
           area.focus()
           area.setSelectionRange(offset, offset)
-          const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 24
-          const areaRect = area.getBoundingClientRect()
-          const canvasRect = canvas.getBoundingClientRect()
-          const lineTop = areaRect.top + (item.line - 1) * lineHeight
-          canvas.scrollTo({
-            top: Math.max(0, canvas.scrollTop + lineTop - canvasRect.top - 120),
-            behavior: 'auto',
-          })
+          scrollSourceCanvasToLine(area, item.line)
         }
       } else if (item.pos !== undefined) {
         liveApiRef.current?.scrollToPosition(item.pos, true)

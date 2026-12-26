@@ -102,7 +102,44 @@ function citationLabel(path: string) {
   return `来源：${escaped}`
 }
 
-export function renderCitationLinks(text: string) {
+export type QuoteLocateResult =
+  | { status: 'found'; candidate: string; index: number }
+  | { status: 'ambiguous' }
+  | { status: 'missing' }
+
+export function pickUniqueQuoteCandidate(
+  text: string,
+  candidates: string[],
+): QuoteLocateResult {
+  const haystack = text.replace(/\r\n/g, '\n')
+  for (const rawCandidate of candidates) {
+    const candidate = rawCandidate.trim()
+    if (!candidate) continue
+    const count = countQuoteOccurrences(haystack, candidate)
+    if (count === 1) {
+      return { status: 'found', candidate, index: haystack.indexOf(candidate) }
+    }
+    if (count > 1) return { status: 'ambiguous' }
+  }
+  return { status: 'missing' }
+}
+
+export function reconcilePageRefs<T extends { path: string }>(
+  refs: T[],
+  pages: { path: string }[],
+): { refs: T[]; dropped: T[] } {
+  if (refs.length === 0) return { refs, dropped: [] }
+  const existing = new Set(pages.map((page) => page.path))
+  const kept: T[] = []
+  const dropped: T[] = []
+  for (const ref of refs) {
+    if (existing.has(ref.path)) kept.push(ref)
+    else dropped.push(ref)
+  }
+  return kept.length === refs.length ? { refs, dropped: [] } : { refs: kept, dropped }
+}
+
+function replaceCitationMarkers(text: string) {
   return text.replace(/\[\[cite:([^|\]\r\n]+)\|([^\r\n]+?)\]\]/g, (match, rawPath, rawQuote) => {
     const path = String(rawPath).trim()
     const quote = String(rawQuote).trim()
@@ -110,6 +147,73 @@ export function renderCitationLinks(text: string) {
     const params = new URLSearchParams({ path, quote }).toString()
     return `[${citationLabel(path)}](#smoo-cite?${params})`
   })
+}
+
+function replaceInlineCitations(text: string) {
+  let output = ''
+  let cursor = 0
+  let index = 0
+  while (index < text.length) {
+    if (text[index] !== '`') {
+      index += 1
+      continue
+    }
+    let run = 1
+    while (text[index + run] === '`') run += 1
+    let search = index + run
+    let close = -1
+    while (search < text.length) {
+      if (text[search] === '`') {
+        let closeRun = 1
+        while (text[search + closeRun] === '`') closeRun += 1
+        if (closeRun === run) {
+          close = search
+          break
+        }
+        search += closeRun
+      } else {
+        search += 1
+      }
+    }
+    if (close < 0) {
+      index += run
+      continue
+    }
+    output += replaceCitationMarkers(text.slice(cursor, index))
+    output += text.slice(index, close + run)
+    cursor = close + run
+    index = cursor
+  }
+  output += replaceCitationMarkers(text.slice(cursor))
+  return output
+}
+
+export function renderCitationLinks(text: string) {
+  const lines = text.split(/(?<=\n)/)
+  let output = ''
+  let pending = ''
+  let fence: { char: string; length: number } | null = null
+  for (const line of lines) {
+    if (fence) {
+      output += line
+      const close = line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*\r?\n?$/)
+      if (close && close[1][0] === fence.char && close[1].length >= fence.length) {
+        fence = null
+      }
+      continue
+    }
+    const open = line.match(/^ {0,3}(`{3,}|~{3,})/)
+    if (open) {
+      output += replaceInlineCitations(pending)
+      pending = ''
+      output += line
+      fence = { char: open[1][0], length: open[1].length }
+      continue
+    }
+    pending += line
+  }
+  output += replaceInlineCitations(pending)
+  return output
 }
 
 export function extractCitationTarget(href: string | undefined | null): CitationTarget | null {
