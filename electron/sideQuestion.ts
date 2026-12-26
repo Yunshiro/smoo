@@ -116,21 +116,25 @@ export async function runSideQuestion(input: {
     emit({ requestId, type: 'error', message: '这个问题还在回复。' })
     return
   }
-  let stored: StoredAgent | null = null
-  try {
-    stored = await readStoredAgent(input.root)
-  } catch {
-    stored = null
-  }
-  if (!stored) {
-    emit({ requestId, type: 'error', message: '还没有填写 API Key。' })
-    return
-  }
-  const context = clampText(input.request?.context, LIMITS.context)
   const controller = new AbortController()
   activeRuns.set(requestId, controller)
-  emit({ requestId, type: 'start' })
   try {
+    let stored: StoredAgent | null = null
+    try {
+      stored = await readStoredAgent(input.root)
+    } catch {
+      stored = null
+    }
+    if (controller.signal.aborted) {
+      emit({ requestId, type: 'done', stopped: true })
+      return
+    }
+    if (!stored) {
+      emit({ requestId, type: 'error', message: '还没有填写 API Key。' })
+      return
+    }
+    const context = clampText(input.request?.context, LIMITS.context)
+    emit({ requestId, type: 'start' })
     const model = sideModel(stored)
     const systemPrompt = [
       SIDE_SYSTEM_PROMPT,
