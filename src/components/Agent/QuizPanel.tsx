@@ -6,6 +6,7 @@ import {
   parseQuizFeedback,
   parseQuizQuestion,
   parseQuizReveal,
+  quizHistoryResult,
   resolveQuizSourceQuote,
 } from '../../lib/quiz'
 import './QuizPanel.css'
@@ -219,8 +220,7 @@ export function QuizPanel({ target, onClose }: Props) {
 
   const nextQuestion = () => {
     if (loadingKind || !question) return
-    const result: AgentQuizHistoryTurn['result'] =
-      verdict === 'correct' ? 'correct' : revealed ? 'revealed' : 'incorrect'
+    const result = quizHistoryResult({ verdict, revealed })
     const nextHistory: AgentQuizHistoryTurn[] = [
       ...history,
       {
@@ -228,6 +228,7 @@ export function QuizPanel({ target, onClose }: Props) {
         answer: answer.trim(),
         result,
         hintUsed,
+        viewedExplanation: explanationVisible || revealed,
       },
     ]
     setHistory(nextHistory)

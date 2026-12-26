@@ -6,6 +6,7 @@ import { estimateTextTokens } from './agentContext'
 import { clipAroundSelection, clipTextToTokens } from './ephemeralBudget'
 import { readStoredAgent, type StoredAgent } from './workspaceMeta'
 import { createEphemeralModel } from './sideQuestion'
+import { formatQuizHistory } from '../src/lib/quiz'
 
 const activeRuns = new Map<string, AbortController>()
 
@@ -37,23 +38,8 @@ function normalizedHistory(input: AgentQuizInput): AgentQuizHistoryTurn[] {
     result:
       turn?.result === 'correct' || turn?.result === 'revealed' ? turn.result : 'incorrect',
     hintUsed: Boolean(turn?.hintUsed),
+    viewedExplanation: Boolean(turn?.viewedExplanation),
   }))
-}
-
-function formatHistory(turns: AgentQuizHistoryTurn[]) {
-  if (turns.length === 0) return '（还没有已完成的题目）'
-  return turns
-    .map((turn, index) => {
-      const answer = turn.answer || '（未作答）'
-      const result =
-        turn.result === 'correct'
-          ? '答对'
-          : turn.result === 'revealed'
-            ? '未作答直接查看解析'
-            : '答错'
-      return `${index + 1}. 题目：${turn.question}\n   用户回答：${answer}\n   结果：${result}；使用提示：${turn.hintUsed ? '是' : '否'}`
-    })
-    .join('\n')
 }
 
 function turnTokenCost(turn: AgentQuizHistoryTurn) {
@@ -84,7 +70,7 @@ function buildUserPrompt(
   return [
     `请根据笔记内容出一道新的自测题（第 ${history.length + 1} 题）。`,
     '题目要聚焦选中的知识点；一次只出一道题；不要给出答案或解析。',
-    `之前的作答情况：\n${formatHistory(history)}`,
+    `之前的作答情况：\n${formatQuizHistory(history)}`,
     '若上一题答错或使用过提示，可以先巩固同一知识点；若答对，可以换个角度或适当提高难度。',
     '只输出 JSON：{"question":"..."}',
   ].join('\n')

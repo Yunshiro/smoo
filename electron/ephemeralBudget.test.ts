@@ -43,6 +43,14 @@ describe('ephemeral prompt budgeting', () => {
     expect(fitted.context).not.toContain('【第一次】')
   })
 
+  it('locates rendered selections inside markdown-formatted context when clipping', () => {
+    const selection = '重要条件 与 code'
+    const context = `${'前文说明'.repeat(80)}**重要条件** 与 \`code\`${'后文说明'.repeat(80)}`
+    const clipped = clipAroundSelection(context, selection, 80)
+    expect(clipped).toContain(selection)
+    expect(clipped.length).toBeLessThan(context.length)
+  })
+
   it('fits selection, question, context and history within a small context window', () => {
     const history = [
       { role: 'user' as const, text: '第一个问题'.repeat(40) },

@@ -108,6 +108,7 @@ export type AgentQuizHistoryTurn = {
   answer: string
   result: 'correct' | 'incorrect' | 'revealed'
   hintUsed: boolean
+  viewedExplanation?: boolean
 }
 
 export type AgentQuizAction = 'question' | 'check' | 'reveal'
