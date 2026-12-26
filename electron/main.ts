@@ -17,7 +17,12 @@ import type {
   SearchHit,
   TreeNode,
 } from './types'
-import { configureDocumentService, setActiveDocument, setSelectionText } from './documentService'
+import {
+  configureDocumentService,
+  listPages,
+  setActiveDocument,
+  setSelectionText,
+} from './documentService'
 import { getWritingStats, recordEditorWrite } from './writingStats'
 import { loadStore, saveStore, toState } from './workspaceStore'
 import {
@@ -1233,6 +1238,12 @@ ipcMain.on('documents:set-active', (_event, filePath: string | null) => {
 
 ipcMain.on('documents:set-selection', (_event, text: string) => {
   setSelectionText(text)
+})
+
+ipcMain.handle('documents:list-pages', async () => {
+  const root = activeRoot()
+  if (!root) return []
+  return listPages(root)
 })
 
 ipcMain.handle('workspace:get-state', () => toState(store))

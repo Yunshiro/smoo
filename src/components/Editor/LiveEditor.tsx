@@ -26,7 +26,7 @@ import {
   toggleStrikethroughCommand,
 } from '@milkdown/kit/preset/gfm'
 import { CellSelection, TableMap, deleteColumn, deleteRow } from '@milkdown/kit/prose/tables'
-import { NodeSelection, Plugin, Selection, type EditorState } from '@milkdown/kit/prose/state'
+import { NodeSelection, Plugin, Selection, TextSelection, type EditorState } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { $prose } from '@milkdown/kit/utils'
@@ -61,6 +61,7 @@ import { markdownFeaturePlugins } from './markdownFeatures'
 import type {
   FindReport,
   LiveEditorApi,
+  LocateTextResult,
   OutlineHeading,
   ReplaceReport,
   SelectedImage,
@@ -290,6 +291,50 @@ function createEditorApi(editor: Editor): LiveEditorApi {
     },
     getOutline() {
       return withView((view) => collectOutlineFromDoc(view.state.doc))
+    },
+    locateText(text) {
+      const query = text.trim()
+      if (!query) return 'missing'
+      return withView((view): LocateTextResult => {
+        const doc = view.state.doc
+        const positions: (number | null)[] = []
+        let combined = ''
+        let previousEnd: number | null = null
+        doc.descendants((node, pos) => {
+          if (!node.isText || !node.text) return
+          if (previousEnd !== null && pos !== previousEnd) {
+            combined += '\n'
+            positions.push(null)
+          }
+          for (let i = 0; i < node.text.length; i += 1) {
+            combined += node.text[i]
+            positions.push(pos + i)
+          }
+          previousEnd = pos + node.text.length
+        })
+        const matches: { from: number; to: number }[] = []
+        let searchFrom = 0
+        while (searchFrom <= combined.length - query.length) {
+          const index = combined.indexOf(query, searchFrom)
+          if (index < 0) break
+          const from = positions[index]
+          const toPos = positions[index + query.length - 1]
+          if (typeof from === 'number' && typeof toPos === 'number') {
+            matches.push({ from, to: toPos + 1 })
+            if (matches.length > 1) return 'ambiguous'
+          }
+          searchFrom = index + 1
+        }
+        if (matches.length === 0) return 'missing'
+        const found = matches[0]
+        const selection = TextSelection.create(doc, found.from, found.to)
+        view.dispatch(view.state.tr.setSelection(selection).scrollIntoView())
+        const dom = view.domAtPos(found.from)
+        const el = dom.node instanceof HTMLElement ? dom.node : dom.node.parentElement
+        el?.scrollIntoView({ block: 'center', behavior: 'auto' })
+        view.focus()
+        return 'found'
+      })
     },
   }
 }

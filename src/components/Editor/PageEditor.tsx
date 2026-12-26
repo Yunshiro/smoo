@@ -33,6 +33,7 @@ import {
   sourceSelectionAnchor,
   type SelectionAnchor,
 } from '../../lib/selectionPlacement'
+import { pickUniqueQuoteCandidate, stripMarkdownFormatting } from '../../lib/pageMentions'
 import './PageTitle.css'
 import './SelectionQuote.css'
 
@@ -41,6 +42,8 @@ type Props = {
   onRenamed: (newPath: string, oldPath: string) => void
   onTitleChange?: (title: string) => void
   onQuoteToAgent?: (quote: AgentQuoteInput) => void
+  locateRequest?: { key: number; quote: string; path?: string } | null
+  onLocateHandled?: (key: number) => void
   agentEnabled: boolean
   agentOpen: boolean
   onToggleAgent: () => void
@@ -106,6 +109,19 @@ function lineOffsetAt(text: string, line: number) {
   return text.length
 }
 
+function scrollSourceCanvasToLine(area: HTMLTextAreaElement, line: number) {
+  const canvas = area.closest<HTMLElement>('.page-canvas')
+  if (!canvas) return
+  const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 24
+  const areaRect = area.getBoundingClientRect()
+  const canvasRect = canvas.getBoundingClientRect()
+  const lineTop = areaRect.top + (line - 1) * lineHeight
+  canvas.scrollTo({
+    top: Math.max(0, canvas.scrollTop + lineTop - canvasRect.top - 120),
+    behavior: 'auto',
+  })
+}
+
 function commonPrefixLength(a: string, b: string) {
   const limit = Math.min(a.length, b.length)
   let index = 0
@@ -118,6 +134,8 @@ export function PageEditor({
   onRenamed,
   onTitleChange,
   onQuoteToAgent,
+  locateRequest,
+  onLocateHandled,
   agentEnabled,
   agentOpen,
   onToggleAgent,
@@ -195,9 +213,82 @@ export function PageEditor({
   const notifyRef = useRef(notify)
   const onRenamedRef = useRef(onRenamed)
   const onTitleChangeRef = useRef(onTitleChange)
+  const onLocateHandledRef = useRef(onLocateHandled)
+  const locateHandledRef = useRef<number | null>(null)
+  const locateRequestRef = useRef(locateRequest)
+  locateRequestRef.current = locateRequest
   notifyRef.current = notify
   onRenamedRef.current = onRenamed
   onTitleChangeRef.current = onTitleChange
+  onLocateHandledRef.current = onLocateHandled
+
+  const tryLocateQuote = useCallback(
+    (request: { key: number; quote: string; path?: string }, api?: LiveEditorApi | null) => {
+      if (locateHandledRef.current === request.key) return
+      const quote = request.quote.trim()
+      if (!quote) return
+      const candidates = [quote, stripMarkdownFormatting(quote)].filter(
+        (value, index, list) => value && list.indexOf(value) === index,
+      )
+      if (sourceModeRef.current) {
+        const text = bodyRef.current
+        const result = pickUniqueQuoteCandidate(text, candidates)
+        locateHandledRef.current = request.key
+        onLocateHandledRef.current?.(request.key)
+        if (result.status === 'found') {
+          const area = sourceAreaRef.current
+          if (area) {
+            const index = text.indexOf(result.candidate)
+            area.focus()
+            area.setSelectionRange(index, index + result.candidate.length)
+            const line = text.slice(0, index).split('\n').length
+            scrollSourceCanvasToLine(area, line)
+          }
+          return
+        }
+        notifyRef.current(
+          result.status === 'ambiguous'
+            ? '无法可靠定位到对应段落，请手动核对'
+            : '已打开原页面，但未能定位到对应段落',
+          'info',
+        )
+        return
+      }
+      const target = api ?? liveApiRef.current
+      if (!target) return
+      locateHandledRef.current = request.key
+      onLocateHandledRef.current?.(request.key)
+      let ambiguous = false
+      for (const candidate of candidates) {
+        const result = target.locateText(candidate)
+        if (result === 'found') return
+        if (result === 'ambiguous') {
+          ambiguous = true
+          break
+        }
+      }
+      notifyRef.current(
+        ambiguous ? '无法可靠定位到对应段落，请手动核对' : '已打开原页面，但未能定位到对应段落',
+        'info',
+      )
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!locateRequest) return
+    if (locateRequest.path && !samePath(locateRequest.path, filePath)) return
+    if (loadError) {
+      if (locateHandledRef.current !== locateRequest.key) {
+        locateHandledRef.current = locateRequest.key
+        onLocateHandledRef.current?.(locateRequest.key)
+      }
+      return
+    }
+    if (loading) return
+    if (!loadedRef.current || !samePath(filePath, currentPathRef.current)) return
+    tryLocateQuote(locateRequest)
+  }, [locateRequest, loading, loadError, sourceMode, pageKey, filePath, tryLocateQuote])
 
   const pageLabel = title.trim() || titleFromFileName(fileBasename(filePath))
 
@@ -681,8 +772,17 @@ export function PageEditor({
           error: report.error,
         })
       }
+      const locate = locateRequestRef.current
+      if (
+        locate &&
+        loadedRef.current &&
+        !sourceModeRef.current &&
+        (!locate.path || samePath(locate.path, currentPathRef.current))
+      ) {
+        tryLocateQuote(locate, api)
+      }
     },
-    [updateFind],
+    [tryLocateQuote, updateFind],
   )
 
   // Keep source-mode match counts in sync with text edits and external rewrites.
@@ -849,14 +949,7 @@ export function PageEditor({
           const offset = lineOffsetAt(bodyRef.current, item.line)
           area.focus()
           area.setSelectionRange(offset, offset)
-          const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 24
-          const areaRect = area.getBoundingClientRect()
-          const canvasRect = canvas.getBoundingClientRect()
-          const lineTop = areaRect.top + (item.line - 1) * lineHeight
-          canvas.scrollTo({
-            top: Math.max(0, canvas.scrollTop + lineTop - canvasRect.top - 120),
-            behavior: 'auto',
-          })
+          scrollSourceCanvasToLine(area, item.line)
         }
       } else if (item.pos !== undefined) {
         liveApiRef.current?.scrollToPosition(item.pos, true)

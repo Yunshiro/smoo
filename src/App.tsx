@@ -30,6 +30,7 @@ import { PageEditor } from './components/Editor/PageEditor'
 import { SettingsPage } from './components/Settings/SettingsPage'
 import { AgentPanel } from './components/Agent/AgentPanel'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette/CommandPalette'
+import { ConfirmDialog } from './components/ConfirmDialog'
 import { ImageManagerDialog } from './components/ImageManager/ImageManagerDialog'
 import type { SettingsSection } from './components/Settings/sections'
 import { useToast } from './components/Toast/Toast'
@@ -39,10 +40,12 @@ import { useWorkspace } from './hooks/useWorkspace'
 import { useResizableWidth } from './hooks/useResizableWidth'
 import { usePresence } from './hooks/usePresence'
 import { useWritingStats } from './hooks/useWritingStats'
-import { titleFromFileName } from './lib/pageTitle'
+import { splitPage, titleFromFileName } from './lib/pageTitle'
 import { fileBasename, fileParentDir, flattenFiles, pathCompareKey, samePath } from './lib/tree'
 import { modShortcutLabel } from './lib/platform'
 import type { AgentQuoteInput, AgentQuoteRequest } from './lib/agentDraft'
+import type { CitationTarget } from './lib/pageMentions'
+import { countQuoteOccurrences, validateCitationPath } from './lib/pageMentions'
 import './styles/app.css'
 
 function firstFile(nodes: TreeNode[]): string | null {
@@ -160,6 +163,15 @@ export default function App() {
     null,
   )
   const [agentQuoteRequests, setAgentQuoteRequests] = useState<AgentQuoteRequest[]>([])
+  const [locateRequest, setLocateRequest] = useState<{
+    key: number
+    quote: string
+    path: string
+  } | null>(null)
+  const [citationNotice, setCitationNotice] = useState<{
+    absolutePath: string
+    message: string
+  } | null>(null)
   const [imageManagerOpen, setImageManagerOpen] = useState(false)
 
   const treeRef = useRef(workspace.tree)
@@ -305,6 +317,7 @@ export default function App() {
 
   const handleSelect = useCallback((path: string) => {
     flushPage()
+    setLocateRequest(null)
     setDocTitle(null)
     setActivePath(path)
     setScreen('editor')
@@ -318,6 +331,59 @@ export default function App() {
     const key = Date.now() + Math.random()
     setAgentQuoteRequests((current) => [...current, { key, ...quote }])
   }, [flushPage, setMode])
+
+  const handleOpenCitation = useCallback(
+    async (target: CitationTarget) => {
+      const currentRoot = rootRef.current
+      if (!currentRoot) return
+      const relative = validateCitationPath(target.path)
+      if (!relative) {
+        notify('引用页面路径无效或不在当前工作区', 'error')
+        return
+      }
+      flushPage()
+      const separator = window.smoo.platform === 'win32' ? '\\' : '/'
+      const absolutePath = `${currentRoot.replace(/[\\/]+$/g, '')}${separator}${relative
+        .split('/')
+        .join(separator)}`
+      let content: string | null = null
+      try {
+        content = await window.smoo.readFile(absolutePath)
+      } catch {
+        content = null
+      }
+      if (content === null) {
+        setCitationNotice({
+          absolutePath,
+          message: '原页面可能已被移动或删除，无法读取。可以尝试打开原页面查看。',
+        })
+        return
+      }
+      const quote = target.quote.replace(/\r\n/g, '\n').trim()
+      const occurrences = countQuoteOccurrences(splitPage(content).body, quote)
+      if (occurrences !== 1) {
+        setCitationNotice({
+          absolutePath,
+          message:
+            occurrences === 0
+              ? '原文可能已变动，无法可靠定位到对应段落。是否打开原页面查看最新内容？'
+              : '原文中该片段出现多次，无法确定对应段落。是否打开原页面自行核对？',
+        })
+        return
+      }
+      setDocTitle(null)
+      setScreen('editor')
+      setActivePath(absolutePath)
+      setLocateRequest({ key: Date.now() + Math.random(), quote, path: absolutePath })
+    },
+    [flushPage, notify],
+  )
+
+  useEffect(() => {
+    if (locateRequest && (!activePath || !samePath(activePath, locateRequest.path))) {
+      setLocateRequest(null)
+    }
+  }, [activePath, locateRequest])
 
   useEffect(() => {
     window.smoo.setActiveDocument(screen === 'editor' ? activePath : null)
@@ -945,6 +1011,10 @@ export default function App() {
                 onRenamed={handlePageRenamed}
                 onTitleChange={handleTitleChange}
                 onQuoteToAgent={handleQuoteToAgent}
+                locateRequest={locateRequest}
+                onLocateHandled={(key) =>
+                  setLocateRequest((current) => (current?.key === key ? null : current))
+                }
                 agentEnabled={mode === 'agent'}
                 agentOpen={agentOpen}
                 onToggleAgent={() => setAgentOpen((open) => !open)}
@@ -984,6 +1054,7 @@ export default function App() {
                           current.filter((request) => !keys.includes(request.key)),
                         )
                       }
+                      onOpenCitation={(target) => void handleOpenCitation(target)}
                       onClose={() => setAgentOpen(false)}
                     />
                   </>
@@ -1003,6 +1074,23 @@ export default function App() {
         onSelect={handleSelect}
       />
       <ImageManagerDialog open={imageManagerOpen} onClose={() => setImageManagerOpen(false)} />
+      <ConfirmDialog
+        open={citationNotice !== null}
+        title="无法可靠定位引用"
+        message={citationNotice?.message ?? ''}
+        confirmLabel="打开原页面"
+        onCancel={() => setCitationNotice(null)}
+        onConfirm={() => {
+          const notice = citationNotice
+          setCitationNotice(null)
+          if (!notice) return
+          flushPage()
+          setDocTitle(null)
+          setScreen('editor')
+          setActivePath(notice.absolutePath)
+          setLocateRequest(null)
+        }}
+      />
     </div>
   )
 }
