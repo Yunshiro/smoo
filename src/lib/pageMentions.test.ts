@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest'
+import {
+  detectMentionTrigger,
+  extractCitationTarget,
+  filterPageCandidates,
+  renderCitationLinks,
+} from './pageMentions'
+
+const pages = [
+  { path: '/w/notes/图像编码.md', relativePath: 'notes/图像编码.md', title: '图像编码' },
+  { path: '/w/notes/图像编码-备份.md', relativePath: 'notes/图像编码-备份.md', title: '图像编码-备份' },
+  { path: '/w/归档/图像编码.md', relativePath: '归档/图像编码.md', title: '图像编码' },
+  { path: '/w/存储单位.md', relativePath: '存储单位.md', title: '存储单位' },
+]
+
+describe('page mentions', () => {
+  it('detects an @ trigger at the caret and stops at whitespace', () => {
+    expect(detectMentionTrigger('对照 @图像', 6)).toEqual({ start: 3, end: 6, query: '图像' })
+    expect(detectMentionTrigger('对照@图像 下一步', 5)).toEqual({
+      start: 2,
+      end: 5,
+      query: '图像',
+    })
+    expect(detectMentionTrigger('a@b.com', 3)).toBeNull()
+    expect(detectMentionTrigger('对照 @图像 和', 10)).toBeNull()
+    expect(detectMentionTrigger('对照 @图像 和 @存储', 12)).toEqual({
+      start: 9,
+      end: 12,
+      query: '存储',
+    })
+  })
+
+  it('filters pages by title or path and leaves duplicate titles distinguishable', () => {
+    const matches = filterPageCandidates(pages, '图像')
+    expect(matches.map((page) => page.relativePath)).toEqual([
+      '归档/图像编码.md',
+      'notes/图像编码.md',
+      'notes/图像编码-备份.md',
+    ])
+    expect(filterPageCandidates(pages, '归档').map((page) => page.relativePath)).toEqual([
+      '归档/图像编码.md',
+    ])
+    expect(filterPageCandidates(pages, '')).toHaveLength(4)
+  })
+
+  it('turns citation markers into safe fragment links and parses them back', () => {
+    const rendered = renderCitationLinks(
+      '每个像素用 24 位表示 [[cite:notes/图像编码.md|每个像素用 24 位表示]]。',
+    )
+    expect(rendered).toContain('[来源：notes/图像编码.md](#smoo-cite?')
+    const match = rendered.match(/\]\((#[^)]+)\)/)
+    expect(match).not.toBeNull()
+    expect(extractCitationTarget(match?.[1])).toEqual({
+      path: 'notes/图像编码.md',
+      quote: '每个像素用 24 位表示',
+    })
+    expect(extractCitationTarget('#smoo-cite?path=notes%2F图像编码.md&quote=')).toBeNull()
+    expect(extractCitationTarget('https://example.com')).toBeNull()
+  })
+})

@@ -90,6 +90,12 @@ export type SearchHit = {
   snippet: string
 }
 
+export type WorkspacePageSummary = {
+  path: string
+  relativePath: string
+  title: string
+}
+
 export type CliStatus = {
   installed: boolean
   path: string | null

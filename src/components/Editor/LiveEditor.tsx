@@ -26,7 +26,7 @@ import {
   toggleStrikethroughCommand,
 } from '@milkdown/kit/preset/gfm'
 import { CellSelection, TableMap, deleteColumn, deleteRow } from '@milkdown/kit/prose/tables'
-import { NodeSelection, Plugin, Selection, type EditorState } from '@milkdown/kit/prose/state'
+import { NodeSelection, Plugin, Selection, TextSelection, type EditorState } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { $prose } from '@milkdown/kit/utils'
@@ -290,6 +290,49 @@ function createEditorApi(editor: Editor): LiveEditorApi {
     },
     getOutline() {
       return withView((view) => collectOutlineFromDoc(view.state.doc))
+    },
+    locateText(text) {
+      const query = text.trim()
+      if (!query) return false
+      return withView((view) => {
+        const doc = view.state.doc
+        const nodes: { pos: number; text: string }[] = []
+        doc.descendants((node, pos) => {
+          if (node.isText && node.text) nodes.push({ pos, text: node.text })
+        })
+        let found: { from: number; to: number } | null = null
+        for (const entry of nodes) {
+          const index = entry.text.indexOf(query)
+          if (index >= 0) {
+            found = { from: entry.pos + index, to: entry.pos + index + query.length }
+            break
+          }
+        }
+        if (!found) {
+          const positions: number[] = []
+          let combined = ''
+          for (const entry of nodes) {
+            for (let i = 0; i < entry.text.length; i += 1) {
+              positions.push(entry.pos + i)
+            }
+            combined += entry.text
+          }
+          const index = combined.indexOf(query)
+          if (index >= 0) {
+            const from = positions[index]
+            const to = positions[index + query.length - 1] + 1
+            if (typeof from === 'number' && typeof to === 'number') found = { from, to }
+          }
+        }
+        if (!found) return false
+        const selection = TextSelection.create(doc, found.from, found.to)
+        view.dispatch(view.state.tr.setSelection(selection).scrollIntoView())
+        const dom = view.domAtPos(found.from)
+        const el = dom.node instanceof HTMLElement ? dom.node : dom.node.parentElement
+        el?.scrollIntoView({ block: 'center', behavior: 'auto' })
+        view.focus()
+        return true
+      })
     },
   }
 }

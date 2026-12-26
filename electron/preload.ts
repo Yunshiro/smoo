@@ -24,6 +24,7 @@ import type {
   TreeNode,
   UpdateState,
   WorkspaceCommand,
+  WorkspacePageSummary,
   WorkspaceState,
   WritingStats,
 } from './types'
@@ -52,6 +53,7 @@ export type SmooApi = {
   setActiveDocument: (filePath: string | null) => void
   setEditorSelection: (text: string) => void
   searchContent: (query: string) => Promise<SearchHit[]>
+  listPages: () => Promise<WorkspacePageSummary[]>
   onTreeChanged: (cb: () => void) => () => void
   onFileChanged: (cb: (paths: string[]) => void) => () => void
   onWorkspaceChanged: (cb: () => void) => () => void
@@ -162,6 +164,7 @@ const api: SmooApi = {
   setActiveDocument: (filePath) => ipcRenderer.send('documents:set-active', filePath),
   setEditorSelection: (text) => ipcRenderer.send('documents:set-selection', text),
   searchContent: (query) => ipcRenderer.invoke('search:content', query),
+  listPages: () => ipcRenderer.invoke('documents:list-pages'),
   onTreeChanged: (cb) => {
     const handler = () => cb()
     ipcRenderer.on('workspace:tree-changed', handler)

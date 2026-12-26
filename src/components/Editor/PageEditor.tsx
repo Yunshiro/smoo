@@ -41,6 +41,8 @@ type Props = {
   onRenamed: (newPath: string, oldPath: string) => void
   onTitleChange?: (title: string) => void
   onQuoteToAgent?: (quote: AgentQuoteInput) => void
+  locateRequest?: { key: number; quote: string } | null
+  onLocateHandled?: (key: number) => void
   agentEnabled: boolean
   agentOpen: boolean
   onToggleAgent: () => void
@@ -118,6 +120,8 @@ export function PageEditor({
   onRenamed,
   onTitleChange,
   onQuoteToAgent,
+  locateRequest,
+  onLocateHandled,
   agentEnabled,
   agentOpen,
   onToggleAgent,
@@ -195,9 +199,52 @@ export function PageEditor({
   const notifyRef = useRef(notify)
   const onRenamedRef = useRef(onRenamed)
   const onTitleChangeRef = useRef(onTitleChange)
+  const onLocateHandledRef = useRef(onLocateHandled)
+  const locateHandledRef = useRef<number | null>(null)
+  const locateRequestRef = useRef(locateRequest)
+  locateRequestRef.current = locateRequest
   notifyRef.current = notify
   onRenamedRef.current = onRenamed
   onTitleChangeRef.current = onTitleChange
+  onLocateHandledRef.current = onLocateHandled
+
+  const tryLocateQuote = useCallback((request: { key: number; quote: string }, api?: LiveEditorApi | null) => {
+    if (locateHandledRef.current === request.key) return
+    const quote = request.quote.trim()
+    if (!quote) return
+    if (sourceModeRef.current) {
+      const text = bodyRef.current
+      const index = text.indexOf(quote)
+      locateHandledRef.current = request.key
+      onLocateHandledRef.current?.(request.key)
+      if (index < 0) {
+        notifyRef.current('已打开原页面，但未能定位到对应段落', 'info')
+        return
+      }
+      const area = sourceAreaRef.current
+      if (area) {
+        area.focus()
+        area.setSelectionRange(index, index + quote.length)
+        const line = text.slice(0, index).split('\n').length
+        const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 24
+        area.scrollTop = Math.max(0, (line - 1) * lineHeight - area.clientHeight * 0.35)
+      }
+      return
+    }
+    const target = api ?? liveApiRef.current
+    if (!target) return
+    locateHandledRef.current = request.key
+    onLocateHandledRef.current?.(request.key)
+    if (!target.locateText(quote)) {
+      notifyRef.current('已打开原页面，但未能定位到对应段落', 'info')
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!locateRequest || loading || loadError) return
+    if (!loadedRef.current || !samePath(filePath, currentPathRef.current)) return
+    tryLocateQuote(locateRequest)
+  }, [locateRequest, loading, loadError, sourceMode, pageKey, filePath, tryLocateQuote])
 
   const pageLabel = title.trim() || titleFromFileName(fileBasename(filePath))
 
@@ -681,8 +728,12 @@ export function PageEditor({
           error: report.error,
         })
       }
+      const locate = locateRequestRef.current
+      if (locate && loadedRef.current && !sourceModeRef.current) {
+        tryLocateQuote(locate, api)
+      }
     },
-    [updateFind],
+    [tryLocateQuote, updateFind],
   )
 
   // Keep source-mode match counts in sync with text edits and external rewrites.

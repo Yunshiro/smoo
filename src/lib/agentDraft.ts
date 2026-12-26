@@ -8,6 +8,12 @@ export type AgentQuoteRequest = AgentQuoteInput & {
   key: number
 }
 
+export type AgentPageRef = {
+  path: string
+  relativePath: string
+  title: string
+}
+
 export type DraftTextBlock = {
   id: string
   kind: 'text'
@@ -190,8 +196,22 @@ function normalizeText(value: string) {
   return value.replace(/\r\n/g, '\n').trim()
 }
 
-export function formatDraftForAgent(blocks: DraftBlock[]) {
+export function formatDraftForAgent(blocks: DraftBlock[], pageRefs: AgentPageRef[] = []) {
   const parts: string[] = []
+  if (pageRefs.length > 0) {
+    const refLines = pageRefs
+      .map((ref) => `- 《${ref.title}》 ${ref.relativePath}`)
+      .join('\n')
+    parts.push(`[已选笔记]\n${refLines}`)
+    parts.push(
+      [
+        '[引用要求]',
+        '- 需要查阅上述笔记时，使用 read_page 读取对应相对路径。',
+        '- 引用笔记原文时在句末标注 [[cite:相对路径|原文连续摘录]]，摘录需与笔记原文一致且不超过 40 字。',
+        '- 笔记没有写明的条件或假设，请明确标为「推测」或「待确认」，不要当作原文事实。',
+      ].join('\n'),
+    )
+  }
   for (const block of blocks) {
     if (block.kind === 'text') {
       const text = normalizeText(block.text)

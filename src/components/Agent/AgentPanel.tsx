@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type TextareaHTMLAttributes,
+} from 'react'
 import {
   ArrowUp,
   Check,
@@ -22,6 +30,7 @@ import type {
   AgentWriteApprovalRequest,
   AgentWriteApprovalStatus,
   AgentWriteMode,
+  WorkspacePageSummary,
 } from '../../../electron/types'
 import {
   createQuoteBlock,
@@ -34,12 +43,20 @@ import {
   setQuoteExpanded,
   updateDraftText,
   updateQuoteAnnotation,
+  type AgentPageRef,
   type AgentQuoteInput,
   type AgentQuoteRequest,
   type DraftBlock,
   type DraftCursor,
 } from '../../lib/agentDraft'
 import { scrollTopToReveal } from '../../lib/scrollReveal'
+import {
+  detectMentionTrigger,
+  extractCitationTarget,
+  filterPageCandidates,
+  renderCitationLinks,
+  type CitationTarget,
+} from '../../lib/pageMentions'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useToast } from '../Toast/Toast'
 import './AgentPanel.css'
@@ -182,6 +199,36 @@ function hostOf(baseUrl: string) {
   }
 }
 
+function AgentMarkdownLink({
+  href,
+  children,
+  onOpenCitation,
+}: {
+  href?: string
+  children?: ReactNode
+  onOpenCitation?: (target: CitationTarget) => void
+}) {
+  const target = extractCitationTarget(href)
+  if (target) {
+    return (
+      <button
+        type="button"
+        className="agent-citation"
+        title={`定位到原文：${target.path}`}
+        onClick={() => onOpenCitation?.(target)}
+      >
+        <Quote size={11} strokeWidth={2} />
+        {children}
+      </button>
+    )
+  }
+  return (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  )
+}
+
 const suggestions = ['润色当前页面', '续写下一段', '总结这篇笔记', '修正错别字和语病']
 
 type Props = {
@@ -192,6 +239,7 @@ type Props = {
   onPromptRequestHandled?: () => void
   quoteRequests?: AgentQuoteRequest[]
   onQuoteRequestsHandled?: (keys: number[]) => void
+  onOpenCitation?: (target: CitationTarget) => void
   onClose: () => void
 }
 
@@ -203,6 +251,7 @@ export function AgentPanel({
   onPromptRequestHandled,
   quoteRequests,
   onQuoteRequestsHandled,
+  onOpenCitation,
   onClose,
 }: Props) {
   const { notify } = useToast()
@@ -210,6 +259,16 @@ export function AgentPanel({
   const [blocks, setBlocks] = useState<DraftBlock[]>(() =>
     initialDraftBlocks(emptyDraftIdRef.current),
   )
+  const [pageRefs, setPageRefs] = useState<AgentPageRef[]>([])
+  const [pageCandidates, setPageCandidates] = useState<WorkspacePageSummary[]>([])
+  const [mention, setMention] = useState<{
+    blockId: string
+    field: 'text' | 'annotation'
+    start: number
+    end: number
+    query: string
+    active: number
+  } | null>(null)
   const [baseUrl, setBaseUrl] = useState('')
   const [model, setModel] = useState('')
   const [keyDraft, setKeyDraft] = useState('')
@@ -243,6 +302,11 @@ export function AgentPanel({
   const cursorRef = useRef<DraftCursor | null>(null)
   const pendingFocusQuoteRef = useRef<string | null>(null)
   const pendingFocusTextRef = useRef(false)
+  const pendingFieldFocusRef = useRef<{
+    blockId: string
+    field: 'text' | 'annotation'
+    offset: number
+  } | null>(null)
   const consumedQuoteKeysRef = useRef(new Set<number>())
   const contextWrapRef = useRef<HTMLDivElement>(null)
   const requestSeqRef = useRef(0)
@@ -288,6 +352,21 @@ export function AgentPanel({
     el.focus({ preventScroll: true })
     scrollDraftTargetIntoView(composeRef.current, el)
   }, [blocks, composeDisabled])
+
+  useEffect(() => {
+    const pending = pendingFieldFocusRef.current
+    if (!pending) return
+    const selector =
+      pending.field === 'text'
+        ? `textarea[data-draft-block="${pending.blockId}"]`
+        : `textarea[data-quote-focus="${pending.blockId}"]`
+    const el = composeRef.current?.querySelector<HTMLTextAreaElement>(selector)
+    if (!el) return
+    pendingFieldFocusRef.current = null
+    el.focus({ preventScroll: true })
+    const position = Math.min(pending.offset, el.value.length)
+    el.setSelectionRange(position, position)
+  }, [blocks])
 
   useEffect(() => {
     const requests = quoteRequests ?? []
@@ -356,16 +435,18 @@ export function AgentPanel({
     const load = async () => {
       const generation = ++loadGeneration
       try {
-        const [next, mode, history] = await Promise.all([
+        const [next, mode, history, pages] = await Promise.all([
           window.smoo.agentStatus(),
           window.smoo.agentWriteMode(),
           window.smoo.agentHistory(),
+          window.smoo.listPages().catch(() => []),
         ])
         if (cancelled || generation !== loadGeneration) return
         setStatus(next)
         setWriteMode(mode)
         setLines(history.lines)
         setContext(history.context)
+        setPageCandidates(pages)
       } catch {
         // Keep the panel usable even if the session file cannot be read.
       }
@@ -426,6 +507,8 @@ export function AgentPanel({
       setRememberApproval(false)
       setApprovalBusy(false)
       setReplySelection(null)
+      setPageRefs([])
+      setMention(null)
       void load()
     })
     const offTool = window.smoo.onAgentTool((activity) => {
@@ -582,7 +665,11 @@ export function AgentPanel({
   const endpointLabel = status.baseUrl ? hostOf(status.baseUrl) : ''
   const canSave = baseUrl.trim() !== '' && model.trim() !== '' && (status.configured || keyDraft.trim() !== '')
   const hasConversation = busy || lines.length > 0
-  const hasDraftContent = draftHasContent(blocks)
+  const hasDraftContent = draftHasContent(blocks) || pageRefs.length > 0
+  const mentionCandidates = mention ? filterPageCandidates(pageCandidates, mention.query) : []
+  const mentionActiveIndex = mention
+    ? Math.min(mention.active, Math.max(0, mentionCandidates.length - 1))
+    : 0
 
   const appendQuote = (input: AgentQuoteInput) => {
     const quote = createQuoteBlock(input)
@@ -603,14 +690,95 @@ export function AgentPanel({
         : { blockId, kind: 'annotation' }
   }
 
+  const updateMentionState = (
+    blockId: string,
+    field: 'text' | 'annotation',
+    el: HTMLTextAreaElement,
+  ) => {
+    const trigger = detectMentionTrigger(el.value, el.selectionStart)
+    setMention((current) => {
+      if (!trigger) return null
+      if (
+        current &&
+        current.blockId === blockId &&
+        current.field === field &&
+        current.start === trigger.start &&
+        current.end === trigger.end &&
+        current.query === trigger.query
+      ) {
+        return current
+      }
+      return {
+        blockId,
+        field,
+        start: trigger.start,
+        end: trigger.end,
+        query: trigger.query,
+        active: 0,
+      }
+    })
+  }
+
+  const selectPageCandidate = (page: WorkspacePageSummary) => {
+    const target = mention
+    if (!target) return
+    const block = blocks.find((item) => item.id === target.blockId)
+    if (!block) {
+      setMention(null)
+      return
+    }
+    const currentText =
+      target.field === 'text'
+        ? block.kind === 'text'
+          ? block.text
+          : null
+        : block.kind === 'quote'
+          ? block.annotation
+          : null
+    if (currentText === null) {
+      setMention(null)
+      return
+    }
+    const nextText = `${currentText.slice(0, target.start)}${currentText.slice(target.end)}`
+    setBlocks((current) =>
+      target.field === 'text'
+        ? updateDraftText(current, target.blockId, nextText)
+        : updateQuoteAnnotation(current, target.blockId, nextText),
+    )
+    setPageRefs((current) =>
+      current.some((ref) => ref.path === page.path)
+        ? current
+        : [
+            ...current,
+            { path: page.path, relativePath: page.relativePath, title: page.title },
+          ],
+    )
+    const offset = target.start
+    cursorRef.current =
+      target.field === 'text'
+        ? { blockId: target.blockId, kind: 'text', offset }
+        : { blockId: target.blockId, kind: 'annotation' }
+    pendingFieldFocusRef.current = {
+      blockId: target.blockId,
+      field: target.field,
+      offset,
+    }
+    setMention(null)
+  }
+
   const send = (override?: string) => {
-    const text = (override !== undefined ? override : formatDraftForAgent(blocks)).trim()
+    const text = (
+      override !== undefined ? override : formatDraftForAgent(blocks, pageRefs)
+    ).trim()
     if (!text || busy || !status.configured || replacing || clearing) return
     const requestSeq = ++requestSeqRef.current
     setBlocks([createTextBlock('', emptyDraftIdRef.current)])
     pendingFocusTextRef.current = true
+    setPageRefs([])
+    setMention(null)
     cursorRef.current = null
     pendingFocusQuoteRef.current = null
+    pendingFieldFocusRef.current = null
     setBusy(true)
     setStreamingId(null)
     setLines((current) => [...current, { id: crypto.randomUUID(), role: 'user', text }])
@@ -630,6 +798,49 @@ export function AgentPanel({
         setBusy(false)
         setStreamingId(null)
       })
+  }
+
+  const handleDraftKeyDown = (
+    event: ReactKeyboardEvent<HTMLTextAreaElement>,
+    blockId: string,
+    field: 'text' | 'annotation',
+  ) => {
+    const activeMention =
+      mention && mention.blockId === blockId && mention.field === field ? mention : null
+    if (activeMention) {
+      const candidates = filterPageCandidates(pageCandidates, activeMention.query)
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        if (candidates.length === 0) return
+        const delta = event.key === 'ArrowDown' ? 1 : -1
+        const nextIndex =
+          (Math.min(activeMention.active, candidates.length - 1) + delta + candidates.length) %
+          candidates.length
+        setMention({ ...activeMention, active: nextIndex })
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setMention(null)
+        return
+      }
+      if (
+        (event.key === 'Enter' || event.key === 'Tab') &&
+        !event.shiftKey &&
+        !event.nativeEvent.isComposing
+      ) {
+        const candidate = candidates[Math.min(activeMention.active, candidates.length - 1)]
+        if (candidate) {
+          event.preventDefault()
+          selectPageCandidate(candidate)
+          return
+        }
+      }
+    }
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      send()
+    }
   }
 
   const clearConversation = async () => {
@@ -881,7 +1092,18 @@ export function AgentPanel({
                 {line.text ? (
                   <>
                     <div className="agent-markdown">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{line.text}</ReactMarkdown>
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={{
+                          a: ({ href, children }) => (
+                            <AgentMarkdownLink href={href} onOpenCitation={onOpenCitation}>
+                              {children}
+                            </AgentMarkdownLink>
+                          ),
+                        }}
+                      >
+                        {renderCitationLinks(line.text)}
+                      </ReactMarkdown>
                     </div>
                     {line.id === streamingId && <span className="stream-caret" aria-hidden />}
                     {line.stopped && (
@@ -917,19 +1139,72 @@ export function AgentPanel({
           send()
         }}
       >
+        {mention && (
+          <div className="agent-mention-picker" role="listbox" aria-label="选择笔记">
+            <div className="agent-mention-head">
+              {mention.query ? `匹配「${mention.query}」` : '选择笔记'}
+            </div>
+            {mentionCandidates.length > 0 ? (
+              mentionCandidates.map((page, index) => (
+                <button
+                  key={page.path}
+                  type="button"
+                  role="option"
+                  aria-selected={index === mentionActiveIndex}
+                  className={
+                    index === mentionActiveIndex ? 'agent-mention-item is-active' : 'agent-mention-item'
+                  }
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => selectPageCandidate(page)}
+                >
+                  <FileText size={13} strokeWidth={1.8} />
+                  <span className="agent-mention-copy">
+                    <strong>{page.title}</strong>
+                    <span>{page.relativePath}</span>
+                  </span>
+                </button>
+              ))
+            ) : (
+              <div className="agent-mention-empty">没有匹配的笔记</div>
+            )}
+          </div>
+        )}
         <div className="agent-input-shell">
           <div className="agent-draft" ref={composeRef}>
+            {pageRefs.length > 0 && (
+              <div className="agent-page-refs" aria-label="已选笔记">
+                {pageRefs.map((ref) => (
+                  <span key={ref.path} className="agent-page-ref" title={ref.relativePath}>
+                    <FileText size={11} strokeWidth={1.8} />
+                    <span className="agent-page-ref-title">{ref.title}</span>
+                    <span className="agent-page-ref-path">{ref.relativePath}</span>
+                    <button
+                      type="button"
+                      className="agent-page-ref-remove"
+                      aria-label={`移除笔记 ${ref.title}`}
+                      disabled={clearing}
+                      onClick={() =>
+                        setPageRefs((current) => current.filter((item) => item.path !== ref.path))
+                      }
+                    >
+                      <X size={11} strokeWidth={2} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             {blocks.map((block) => {
               if (block.kind === 'text') {
                 return (
                   <AutoGrowTextarea
                     key={block.id}
                     className="agent-draft-text"
+                    data-draft-block={block.id}
                     value={block.text}
                     placeholder={
                       blocks.length === 1
                         ? status.configured
-                          ? '描述你想让 Agent 做什么…'
+                          ? '描述你想让 Agent 做什么，输入 @ 选择笔记…'
                           : '先保存接口配置'
                         : ''
                     }
@@ -938,17 +1213,24 @@ export function AgentPanel({
                       const el = event.currentTarget
                       setBlocks((current) => updateDraftText(current, block.id, el.value))
                       recordCursor(block.id, 'text', el)
+                      updateMentionState(block.id, 'text', el)
                     }}
                     onFocus={(event) => recordCursor(block.id, 'text', event.currentTarget)}
-                    onClick={(event) => recordCursor(block.id, 'text', event.currentTarget)}
-                    onKeyUp={(event) => recordCursor(block.id, 'text', event.currentTarget)}
-                    onSelect={(event) => recordCursor(block.id, 'text', event.currentTarget)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                        event.preventDefault()
-                        send()
+                    onClick={(event) => {
+                      recordCursor(block.id, 'text', event.currentTarget)
+                      updateMentionState(block.id, 'text', event.currentTarget)
+                    }}
+                    onKeyUp={(event) => {
+                      recordCursor(block.id, 'text', event.currentTarget)
+                      if (event.key !== 'Escape') {
+                        updateMentionState(block.id, 'text', event.currentTarget)
                       }
                     }}
+                    onSelect={(event) => {
+                      recordCursor(block.id, 'text', event.currentTarget)
+                      updateMentionState(block.id, 'text', event.currentTarget)
+                    }}
+                    onKeyDown={(event) => handleDraftKeyDown(event, block.id, 'text')}
                   />
                 )
               }
@@ -1028,17 +1310,24 @@ export function AgentPanel({
                         updateQuoteAnnotation(current, block.id, el.value),
                       )
                       recordCursor(block.id, 'annotation', el)
+                      updateMentionState(block.id, 'annotation', el)
                     }}
                     onFocus={(event) => recordCursor(block.id, 'annotation', event.currentTarget)}
-                    onClick={(event) => recordCursor(block.id, 'annotation', event.currentTarget)}
-                    onKeyUp={(event) => recordCursor(block.id, 'annotation', event.currentTarget)}
-                    onSelect={(event) => recordCursor(block.id, 'annotation', event.currentTarget)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                        event.preventDefault()
-                        send()
+                    onClick={(event) => {
+                      recordCursor(block.id, 'annotation', event.currentTarget)
+                      updateMentionState(block.id, 'annotation', event.currentTarget)
+                    }}
+                    onKeyUp={(event) => {
+                      recordCursor(block.id, 'annotation', event.currentTarget)
+                      if (event.key !== 'Escape') {
+                        updateMentionState(block.id, 'annotation', event.currentTarget)
                       }
                     }}
+                    onSelect={(event) => {
+                      recordCursor(block.id, 'annotation', event.currentTarget)
+                      updateMentionState(block.id, 'annotation', event.currentTarget)
+                    }}
+                    onKeyDown={(event) => handleDraftKeyDown(event, block.id, 'annotation')}
                   />
                 </div>
               )

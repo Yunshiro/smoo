@@ -29,6 +29,7 @@ export type LiveEditorApi = {
   scrollToPosition: (pos: number, select: boolean) => void
   focus: () => void
   getOutline: () => OutlineHeading[]
+  locateText: (text: string) => boolean
 }
 
 export type SelectedImage = {
