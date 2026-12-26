@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { normalizeContext } from '@earendil-works/pi-ai'
 import { streamSimple } from '@earendil-works/pi-ai/api/openai-completions'
-import type { AgentQuizInput, AgentQuizStreamEvent } from './types'
+import type { AgentQuizHistoryTurn, AgentQuizInput, AgentQuizStreamEvent } from './types'
+import { estimateTextTokens } from './agentContext'
+import { clipAroundSelection, clipTextToTokens } from './ephemeralBudget'
 import { readStoredAgent, type StoredAgent } from './workspaceMeta'
 import { createEphemeralModel } from './sideQuestion'
 
@@ -17,7 +19,7 @@ const QUIZ_SYSTEM_PROMPT = [
 
 const LIMITS = {
   selection: 4000,
-  context: 12000,
+  context: 50_000,
   question: 2000,
   answer: 2000,
   history: 20,
@@ -27,27 +29,43 @@ function clampText(value: unknown, limit: number) {
   return typeof value === 'string' ? value.trim().slice(0, limit) : ''
 }
 
-function formatHistory(input: AgentQuizInput) {
+function normalizedHistory(input: AgentQuizInput): AgentQuizHistoryTurn[] {
   const turns = Array.isArray(input.history) ? input.history.slice(-LIMITS.history) : []
+  return turns.map((turn) => ({
+    question: clampText(turn?.question, 400),
+    answer: clampText(turn?.answer, 400),
+    result:
+      turn?.result === 'correct' || turn?.result === 'revealed' ? turn.result : 'incorrect',
+    hintUsed: Boolean(turn?.hintUsed),
+  }))
+}
+
+function formatHistory(turns: AgentQuizHistoryTurn[]) {
   if (turns.length === 0) return '（还没有已完成的题目）'
   return turns
     .map((turn, index) => {
-      const question = clampText(turn?.question, 400)
-      const answer = clampText(turn?.answer, 400) || '（未作答）'
+      const answer = turn.answer || '（未作答）'
       const result =
-        turn?.result === 'correct'
+        turn.result === 'correct'
           ? '答对'
-          : turn?.result === 'revealed'
+          : turn.result === 'revealed'
             ? '未作答直接查看解析'
             : '答错'
-      return `${index + 1}. 题目：${question}\n   用户回答：${answer}\n   结果：${result}；使用提示：${turn?.hintUsed ? '是' : '否'}`
+      return `${index + 1}. 题目：${turn.question}\n   用户回答：${answer}\n   结果：${result}；使用提示：${turn.hintUsed ? '是' : '否'}`
     })
     .join('\n')
 }
 
-function buildUserPrompt(input: AgentQuizInput) {
-  const question = clampText(input.question, LIMITS.question)
-  const answer = clampText(input.answer, LIMITS.answer)
+function turnTokenCost(turn: AgentQuizHistoryTurn) {
+  return estimateTextTokens(turn.question) * 2 + estimateTextTokens(turn.answer) * 2 + 24
+}
+
+function buildUserPrompt(
+  input: AgentQuizInput,
+  question: string,
+  answer: string,
+  history: AgentQuizHistoryTurn[],
+) {
   if (input.action === 'check') {
     return [
       `当前题目：${question}`,
@@ -64,9 +82,9 @@ function buildUserPrompt(input: AgentQuizInput) {
     ].join('\n')
   }
   return [
-    `请根据笔记内容出一道新的自测题（第 ${(input.history?.length ?? 0) + 1} 题）。`,
+    `请根据笔记内容出一道新的自测题（第 ${history.length + 1} 题）。`,
     '题目要聚焦选中的知识点；一次只出一道题；不要给出答案或解析。',
-    `之前的作答情况：\n${formatHistory(input)}`,
+    `之前的作答情况：\n${formatHistory(history)}`,
     '若上一题答错或使用过提示，可以先巩固同一知识点；若答对，可以换个角度或适当提高难度。',
     '只输出 JSON：{"question":"..."}',
   ].join('\n')
@@ -128,14 +146,64 @@ export async function runQuizRequest(input: {
     const context = clampText(input.request?.context, LIMITS.context)
     emit({ requestId, type: 'start' })
     const model = createEphemeralModel(stored)
+    const available = Math.max(
+      160,
+      Math.floor(
+        model.contextWindow -
+          Math.max(128, model.maxTokens + 128) -
+          estimateTextTokens(QUIZ_SYSTEM_PROMPT) -
+          estimateTextTokens('【选中的笔记内容】\n【笔记上下文】\n') -
+          96,
+      ),
+    )
+    const questionText = clipTextToTokens(
+      clampText(input.request?.question, LIMITS.question),
+      Math.max(32, Math.min(1500, Math.floor(available * 0.2))),
+    )
+    const answerText = clipTextToTokens(
+      clampText(input.request?.answer, LIMITS.answer),
+      Math.max(32, Math.min(1200, Math.floor(available * 0.15))),
+    )
+    const fittedSelection = clipTextToTokens(
+      selection,
+      Math.max(32, Math.min(2500, Math.floor(available * 0.35))),
+    )
+    const remainingAfterCore = Math.max(
+      0,
+      available -
+        estimateTextTokens(questionText) -
+        estimateTextTokens(answerText) -
+        estimateTextTokens(fittedSelection),
+    )
+    const historyBudget = Math.floor(remainingAfterCore * 0.5)
+    const fittedHistory: AgentQuizHistoryTurn[] = []
+    let historyUsed = 0
+    const history = normalizedHistory(input.request)
+    for (let index = history.length - 1; index >= 0; index -= 1) {
+      const cost = turnTokenCost(history[index])
+      if (historyUsed + cost > historyBudget) break
+      fittedHistory.unshift(history[index])
+      historyUsed += cost
+    }
+    const userPrompt = buildUserPrompt(
+      input.request,
+      questionText,
+      answerText,
+      fittedHistory,
+    )
+    const contextBudget = Math.max(
+      0,
+      available - estimateTextTokens(fittedSelection) - estimateTextTokens(userPrompt),
+    )
+    const fittedContext = clipAroundSelection(context, selection, contextBudget)
     const systemPrompt = [
       QUIZ_SYSTEM_PROMPT,
       '',
       '【选中的笔记内容】',
-      selection,
+      fittedSelection,
       '',
       '【笔记上下文】',
-      context || selection,
+      fittedContext || fittedSelection,
     ].join('\n')
     const stream = streamSimple(
       model,
@@ -144,7 +212,7 @@ export async function runQuizRequest(input: {
         messages: [
           {
             role: 'user',
-            content: [{ type: 'text', text: buildUserPrompt(input.request) }],
+            content: [{ type: 'text', text: userPrompt }],
             timestamp: Date.now(),
           },
         ],

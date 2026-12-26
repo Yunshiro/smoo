@@ -33,7 +33,11 @@ import {
   sourceSelectionAnchor,
   type SelectionAnchor,
 } from '../../lib/selectionPlacement'
-import { pickUniqueQuoteCandidate, stripMarkdownFormatting } from '../../lib/pageMentions'
+import {
+  contextAroundSelection,
+  pickUniqueQuoteCandidate,
+  stripMarkdownFormatting,
+} from '../../lib/pageMentions'
 import './PageTitle.css'
 import './SelectionQuote.css'
 
@@ -1854,7 +1858,11 @@ export function PageEditor({
                   const bodyText = bodyRef.current
                   onStartQuiz({
                     text: bodySelection.text,
-                    context: `${pageLabel}\n\n${bodyText}`.trim().slice(0, 12000),
+                    context: contextAroundSelection(
+                      `${pageLabel}\n\n${bodyText}`.trim(),
+                      bodySelection.text,
+                      40000,
+                    ),
                     title: pageLabel,
                   })
                   clearBodySelection()
