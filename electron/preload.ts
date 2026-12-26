@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   AgentContextSnapshot,
   AgentHistory,
+  AgentSideQuestionInput,
+  AgentSideStreamEvent,
   AgentStatus,
   AgentStreamEvent,
   AgentToolActivity,
@@ -77,6 +79,9 @@ export type SmooApi = {
   }) => Promise<AgentStatus>
   promptAgent: (filePath: string | null, text: string) => Promise<void>
   abortAgent: () => Promise<void>
+  askAgentSide: (input: AgentSideQuestionInput) => Promise<void>
+  abortAgentSide: (requestId: string) => Promise<void>
+  onAgentSideStream: (cb: (event: AgentSideStreamEvent) => void) => () => void
   agentWriteMode: () => Promise<AgentWriteMode>
   setAgentWriteMode: (mode: AgentWriteMode) => Promise<AgentWriteMode>
   pendingAgentWritePermission: () => Promise<AgentWriteApprovalRequest | null>
@@ -199,6 +204,13 @@ const api: SmooApi = {
   saveAgentKey: (input) => ipcRenderer.invoke('agent:save-key', input),
   promptAgent: (filePath, text) => ipcRenderer.invoke('agent:prompt', filePath, text),
   abortAgent: () => ipcRenderer.invoke('agent:abort'),
+  askAgentSide: (input) => ipcRenderer.invoke('agent:side-ask', input),
+  abortAgentSide: (requestId) => ipcRenderer.invoke('agent:side-abort', requestId),
+  onAgentSideStream: (cb) => {
+    const handler = (_event: unknown, payload: AgentSideStreamEvent) => cb(payload)
+    ipcRenderer.on('agent:side-stream', handler)
+    return () => ipcRenderer.removeListener('agent:side-stream', handler)
+  },
   agentWriteMode: () => ipcRenderer.invoke('agent:get-write-mode'),
   setAgentWriteMode: (mode) => ipcRenderer.invoke('agent:set-write-mode', mode),
   pendingAgentWritePermission: () => ipcRenderer.invoke('agent:pending-write-permission'),

@@ -83,6 +83,25 @@ export type AgentStreamEvent =
   | { type: 'done'; id: string; stopped?: boolean }
   | { type: 'error'; id: string; message: string }
 
+export type AgentSideHistoryTurn = {
+  role: 'user' | 'assistant'
+  text: string
+}
+
+export type AgentSideQuestionInput = {
+  requestId: string
+  selection: string
+  context: string
+  question: string
+  history: AgentSideHistoryTurn[]
+}
+
+export type AgentSideStreamEvent =
+  | { requestId: string; type: 'start' }
+  | { requestId: string; type: 'delta'; text: string }
+  | { requestId: string; type: 'done'; stopped?: boolean }
+  | { requestId: string; type: 'error'; message: string }
+
 export type SearchHit = {
   path: string
   title: string
