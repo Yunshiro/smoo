@@ -39,11 +39,24 @@ import {
   type DraftBlock,
   type DraftCursor,
 } from '../../lib/agentDraft'
+import { scrollTopToReveal } from '../../lib/scrollReveal'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useToast } from '../Toast/Toast'
 import './AgentPanel.css'
 
 type ChatLine = AgentChatLine
+
+function scrollDraftTargetIntoView(container: HTMLElement | null, target: HTMLElement) {
+  if (!container) return
+  const containerRect = container.getBoundingClientRect()
+  const targetRect = target.getBoundingClientRect()
+  const nextScrollTop = scrollTopToReveal(
+    { top: containerRect.top, bottom: containerRect.bottom },
+    { top: targetRect.top, bottom: targetRect.bottom },
+    container.scrollTop,
+  )
+  if (nextScrollTop !== container.scrollTop) container.scrollTop = nextScrollTop
+}
 
 type AutoGrowTextareaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value'> & {
   value: string
@@ -240,6 +253,7 @@ export function AgentPanel({
   onPromptRequestHandledRef.current = onPromptRequestHandled
   const onQuoteRequestsHandledRef = useRef(onQuoteRequestsHandled)
   onQuoteRequestsHandledRef.current = onQuoteRequestsHandled
+  const composeDisabled = !status.configured || replacing || clearing
 
   useEffect(() => {
     pendingApprovalRef.current = lines.some(
@@ -258,20 +272,22 @@ export function AgentPanel({
     const el = composeRef.current?.querySelector<HTMLTextAreaElement>(
       `textarea[data-quote-focus="${quoteId}"]`,
     )
-    if (!el) return
+    if (!el || el.disabled) return
     pendingFocusQuoteRef.current = null
     el.focus({ preventScroll: true })
     const end = el.value.length
     el.setSelectionRange(end, end)
-  }, [blocks])
+    scrollDraftTargetIntoView(composeRef.current, el)
+  }, [blocks, composeDisabled])
 
   useEffect(() => {
     if (!pendingFocusTextRef.current) return
     const el = composeRef.current?.querySelector<HTMLTextAreaElement>('.agent-draft-text')
-    if (!el) return
+    if (!el || el.disabled) return
     pendingFocusTextRef.current = false
     el.focus({ preventScroll: true })
-  }, [blocks])
+    scrollDraftTargetIntoView(composeRef.current, el)
+  }, [blocks, composeDisabled])
 
   useEffect(() => {
     const requests = quoteRequests ?? []
@@ -566,7 +582,6 @@ export function AgentPanel({
   const endpointLabel = status.baseUrl ? hostOf(status.baseUrl) : ''
   const canSave = baseUrl.trim() !== '' && model.trim() !== '' && (status.configured || keyDraft.trim() !== '')
   const hasConversation = busy || lines.length > 0
-  const composeDisabled = !status.configured || replacing || clearing
   const hasDraftContent = draftHasContent(blocks)
 
   const appendQuote = (input: AgentQuoteInput) => {

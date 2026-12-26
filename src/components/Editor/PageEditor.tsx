@@ -28,6 +28,11 @@ import { emptyFormat, type FormatAction, type FormatState } from './format'
 import { LiveEditor } from './LiveEditor'
 import type { FindReport, LiveEditorApi, OutlineHeading } from './editorTypes'
 import type { AgentQuoteInput } from '../../lib/agentDraft'
+import {
+  computeSelectionPlacement,
+  sourceSelectionAnchor,
+  type SelectionAnchor,
+} from '../../lib/selectionPlacement'
 import './PageTitle.css'
 import './SelectionQuote.css'
 
@@ -49,19 +54,14 @@ type CapturedSelection = {
   popoverTop: number
 }
 
-function captureAtPoint(
-  text: string,
-  anchor: { left: number; right: number; top: number; bottom: number },
-): CapturedSelection {
-  const center = (anchor.left + anchor.right) / 2
-  const toolbarLeft = Math.min(Math.max(center, 108), Math.max(108, window.innerWidth - 108))
-  const toolbarTop = anchor.top > 64 ? anchor.top - 40 : anchor.bottom + 8
-  const popoverTop =
-    anchor.bottom + 186 <= window.innerHeight
-      ? anchor.bottom + 10
-      : Math.max(12, anchor.top - 190)
-  const popoverLeft = Math.min(Math.max(anchor.left, 12), Math.max(12, window.innerWidth - 312))
-  return { text, toolbarLeft, toolbarTop, popoverLeft, popoverTop }
+function captureAtPoint(text: string, anchor: SelectionAnchor): CapturedSelection {
+  return {
+    text,
+    ...computeSelectionPlacement(anchor, {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    }),
+  }
 }
 
 type TitleHistoryEntry = {
@@ -321,14 +321,24 @@ export function PageEditor({
         return
       }
       const rect = el.getBoundingClientRect()
-      const anchorTop = rect.top + Math.min(48, Math.max(12, rect.height * 0.2))
+      const lineHeight = parseFloat(window.getComputedStyle(el).lineHeight) || 24
+      const focusOffset = el.selectionDirection === 'backward' ? start : end
+      const lineIndex = el.value.slice(0, focusOffset).split('\n').length - 1
       setBodySelection(
-        captureAtPoint(text, {
-          left: rect.left + rect.width * 0.25,
-          right: rect.left + rect.width * 0.75,
-          top: anchorTop,
-          bottom: anchorTop + 16,
-        }),
+        captureAtPoint(
+          text,
+          sourceSelectionAnchor(
+            {
+              left: rect.left,
+              right: rect.right,
+              top: rect.top,
+              bottom: rect.bottom,
+            },
+            lineIndex,
+            lineHeight,
+            { width: window.innerWidth, height: window.innerHeight },
+          ),
+        ),
       )
     },
     [],
@@ -1674,6 +1684,7 @@ export function PageEditor({
                 captureSourceSelection(event.currentTarget)
               }}
               onFocus={(event) => updateSourceCursor(event.currentTarget)}
+              onBlur={() => clearBodySelection()}
               onCompositionStart={handleBodyCompositionStart}
               onCompositionEnd={handleBodyCompositionEnd}
               aria-label="Markdown 源码"
