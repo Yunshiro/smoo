@@ -133,9 +133,26 @@ export function SideQuestionPanel({ target, onClose }: Props) {
     const question = draft.trim()
     if (!question || busy) return
     const requestId = crypto.randomUUID()
-    const history: AgentSideHistoryTurn[] = messages
-      .filter((message) => message.text.trim() && !message.error && !message.stopped)
-      .map((message) => ({ role: message.role, text: message.text }))
+    const history: AgentSideHistoryTurn[] = []
+    for (let index = 0; index < messages.length; index += 1) {
+      const message = messages[index]
+      if (message.role !== 'user') continue
+      const reply = messages[index + 1]
+      if (
+        !reply ||
+        reply.role !== 'assistant' ||
+        !reply.text.trim() ||
+        reply.error ||
+        reply.stopped
+      ) {
+        continue
+      }
+      history.push(
+        { role: 'user', text: message.text },
+        { role: 'assistant', text: reply.text },
+      )
+      index += 1
+    }
     const seq = ++requestSeqRef.current
     activeRequestRef.current = requestId
     setDraft('')

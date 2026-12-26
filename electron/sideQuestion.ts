@@ -2,6 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { normalizeContext, type Message, type Model } from '@earendil-works/pi-ai'
 import { streamSimple } from '@earendil-works/pi-ai/api/openai-completions'
 import type { AgentSideQuestionInput, AgentSideStreamEvent } from './types'
+import { estimateTextTokens } from './agentContext'
+import {
+  fitEphemeralInputWithinWindow,
+  type EphemeralTurn,
+} from './ephemeralBudget'
 import { resolveContextWindow } from './modelContext'
 import { readStoredAgent, type StoredAgent } from './workspaceMeta'
 
@@ -17,7 +22,7 @@ const SIDE_SYSTEM_PROMPT = [
 
 const LIMITS = {
   selection: 2000,
-  context: 12000,
+  context: 50_000,
   question: 4000,
   history: 16,
   historyTurn: 4000,
@@ -54,12 +59,11 @@ function sideModel(stored: StoredAgent): Model<'openai-completions'> {
 
 function historyMessages(
   model: Model<'openai-completions'>,
-  input: AgentSideQuestionInput,
+  turns: EphemeralTurn[],
 ): Message[] {
-  const turns = Array.isArray(input.history) ? input.history : []
   const result: Message[] = []
-  for (const turn of turns.slice(-LIMITS.history)) {
-    const text = clampText(turn?.text, LIMITS.historyTurn)
+  for (const turn of turns) {
+    const text = clampText(turn.text, LIMITS.historyTurn)
     if (!text) continue
     if (turn.role === 'user') {
       result.push({
@@ -133,23 +137,44 @@ export async function runSideQuestion(input: {
       emit({ requestId, type: 'error', message: '还没有填写 API Key。' })
       return
     }
-    const context = clampText(input.request?.context, LIMITS.context)
+    const context =
+      typeof input.request?.context === 'string'
+        ? input.request.context.slice(0, LIMITS.context)
+        : ''
     emit({ requestId, type: 'start' })
     const model = sideModel(stored)
+    const rawHistory = Array.isArray(input.request?.history)
+      ? input.request.history.slice(-LIMITS.history)
+      : []
+    const fitted = fitEphemeralInputWithinWindow({
+      contextWindow: model.contextWindow,
+      maxOutputTokens: model.maxTokens,
+      fixedPromptTokens:
+        estimateTextTokens(SIDE_SYSTEM_PROMPT) +
+        estimateTextTokens('【选中的原文】\n【所在讲解】\n') +
+        96,
+      selection,
+      context,
+      question,
+      history: rawHistory.map((turn) => ({
+        role: turn.role === 'assistant' ? 'assistant' : 'user',
+        text: typeof turn.text === 'string' ? turn.text : '',
+      })),
+    })
     const systemPrompt = [
       SIDE_SYSTEM_PROMPT,
       '',
       '【选中的原文】',
-      selection,
+      fitted.selection,
       '',
       '【所在讲解】',
-      context || '（无）',
+      fitted.context || '（无）',
     ].join('\n')
     const messages = [
-      ...historyMessages(model, input.request),
+      ...historyMessages(model, fitted.history),
       {
         role: 'user' as const,
-        content: [{ type: 'text' as const, text: question }],
+        content: [{ type: 'text' as const, text: fitted.question }],
         timestamp: Date.now(),
       },
     ]
