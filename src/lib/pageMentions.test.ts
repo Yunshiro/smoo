@@ -86,7 +86,6 @@ describe('page mentions', () => {
     expect(countQuoteOccurrences(body, '**重要条件**')).toBe(1)
   })
 
-<<<<<<< HEAD
   it('only locates a quote candidate when it is unique', () => {
     const plainFirst = '重点在前\n\n**重点**在后'
     expect(pickUniqueQuoteCandidate(plainFirst, ['**重点**', '重点'])).toEqual({
@@ -156,14 +155,14 @@ describe('page mentions', () => {
     })
     expect(reconcilePageRefs([], pages)).toEqual({ refs: [], dropped: [] })
     expect(reconcilePageRefs(refs, [])).toEqual({ refs: [], dropped: refs })
-=======
+  })
+
   it('slices context around the selected text instead of truncating the prefix', () => {
     const selection = '位于末尾的选文'
     const context = `${'很长的前文'.repeat(50)}${selection}${'很长的后文'.repeat(10)}`
     const clipped = contextAroundSelection(context, selection, 80)
     expect(clipped.length).toBe(80)
     expect(clipped).toContain(selection)
->>>>>>> 4c905d8 (fix(agent): keep selection-centered context for side questions (#4 review))
   })
 
   it('centers context on the selected occurrence when the phrase repeats', () => {
