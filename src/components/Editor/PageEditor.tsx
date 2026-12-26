@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertTriangle, MessageSquarePlus, Quote, RotateCw } from 'lucide-react'
+import { AlertTriangle, GraduationCap, MessageSquarePlus, Quote, RotateCw } from 'lucide-react'
 import { composePage, countChars, splitPage, titleFromFileName } from '../../lib/pageTitle'
 import { fileBasename, samePath } from '../../lib/tree'
 import { cursorPositionAt, type CursorPosition } from '../../lib/cursorPosition'
@@ -42,6 +42,7 @@ type Props = {
   onRenamed: (newPath: string, oldPath: string) => void
   onTitleChange?: (title: string) => void
   onQuoteToAgent?: (quote: AgentQuoteInput) => void
+  onStartQuiz?: (target: { text: string; context: string; title: string }) => void
   locateRequest?: { key: number; quote: string; path?: string } | null
   onLocateHandled?: (key: number) => void
   agentEnabled: boolean
@@ -134,6 +135,7 @@ export function PageEditor({
   onRenamed,
   onTitleChange,
   onQuoteToAgent,
+  onStartQuiz,
   locateRequest,
   onLocateHandled,
   agentEnabled,
@@ -1807,7 +1809,7 @@ export function PageEditor({
       )}
       {bodySelection &&
         !annotationTarget &&
-        onQuoteToAgent &&
+        (onQuoteToAgent || onStartQuiz) &&
         createPortal(
           <div
             className="selection-quote-toolbar"
@@ -1815,30 +1817,53 @@ export function PageEditor({
             aria-label="选区操作"
             style={{ left: bodySelection.toolbarLeft, top: bodySelection.toolbarTop }}
           >
-            <button
-              type="button"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                if (!bodySelection) return
-                sendSelectionToAgent(bodySelection)
-              }}
-            >
-              <Quote size={12} strokeWidth={2} />
-              引用到对话
-            </button>
-            <button
-              type="button"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                if (!bodySelection) return
-                setAnnotationTarget(bodySelection)
-                setAnnotationText('')
-                setBodySelection(null)
-              }}
-            >
-              <MessageSquarePlus size={12} strokeWidth={2} />
-              批注
-            </button>
+            {onQuoteToAgent && (
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (!bodySelection) return
+                  sendSelectionToAgent(bodySelection)
+                }}
+              >
+                <Quote size={12} strokeWidth={2} />
+                引用到对话
+              </button>
+            )}
+            {onQuoteToAgent && (
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (!bodySelection) return
+                  setAnnotationTarget(bodySelection)
+                  setAnnotationText('')
+                  setBodySelection(null)
+                }}
+              >
+                <MessageSquarePlus size={12} strokeWidth={2} />
+                批注
+              </button>
+            )}
+            {onStartQuiz && (
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (!bodySelection) return
+                  const bodyText = bodyRef.current
+                  onStartQuiz({
+                    text: bodySelection.text,
+                    context: `${pageLabel}\n\n${bodyText}`.trim().slice(0, 12000),
+                    title: pageLabel,
+                  })
+                  clearBodySelection()
+                }}
+              >
+                <GraduationCap size={12} strokeWidth={2} />
+                考考我
+              </button>
+            )}
           </div>,
           document.body,
         )}

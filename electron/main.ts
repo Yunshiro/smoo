@@ -7,6 +7,7 @@ import { existsSync, readFileSync, statSync, watch, writeFileSync, type FSWatche
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import type {
+  AgentQuizInput,
   AgentSideQuestionInput,
   AgentStreamEvent,
   AgentWriteApprovalRequest,
@@ -38,6 +39,7 @@ import {
   type GitPermissionRequest,
 } from './agentSession'
 import { abortAllSideQuestions, abortSideQuestion, runSideQuestion } from './sideQuestion'
+import { abortAllQuizRequests, abortQuizRequest, runQuizRequest } from './quiz'
 import { appendAgentSessionEvent, nowIso } from './agentSessionStore'
 import {
   assertInsideRootReal,
@@ -310,6 +312,7 @@ async function respondAgentWritePermission(
 function resetAgentSessionSafe() {
   cancelPendingWriteApprovals()
   abortAllSideQuestions()
+  abortAllQuizRequests()
   resetAgentSession()
 }
 
@@ -1761,6 +1764,20 @@ ipcMain.handle('agent:side-ask', async (_e, input: AgentSideQuestionInput) => {
 
 ipcMain.handle('agent:side-abort', (_e, requestId: string) => {
   abortSideQuestion(requestId)
+})
+
+ipcMain.handle('agent:quiz-ask', async (_e, input: AgentQuizInput) => {
+  const root = activeRoot()
+  if (!root) throw new Error('没有打开工作区')
+  await runQuizRequest({
+    root,
+    request: input,
+    emit: (event) => mainWindow?.webContents.send('agent:quiz-stream', event),
+  })
+})
+
+ipcMain.handle('agent:quiz-abort', (_e, requestId: string) => {
+  abortQuizRequest(requestId)
 })
 
 ipcMain.handle('agent:pending-write-permission', () => {
