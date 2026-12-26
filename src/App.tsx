@@ -42,6 +42,7 @@ import { useWritingStats } from './hooks/useWritingStats'
 import { titleFromFileName } from './lib/pageTitle'
 import { fileBasename, fileParentDir, flattenFiles, pathCompareKey, samePath } from './lib/tree'
 import { modShortcutLabel } from './lib/platform'
+import type { AgentQuoteInput, AgentQuoteRequest } from './lib/agentDraft'
 import './styles/app.css'
 
 function firstFile(nodes: TreeNode[]): string | null {
@@ -158,6 +159,7 @@ export default function App() {
   const [agentPromptRequest, setAgentPromptRequest] = useState<{ key: number; text: string } | null>(
     null,
   )
+  const [agentQuoteRequests, setAgentQuoteRequests] = useState<AgentQuoteRequest[]>([])
   const [imageManagerOpen, setImageManagerOpen] = useState(false)
 
   const treeRef = useRef(workspace.tree)
@@ -307,6 +309,15 @@ export default function App() {
     setActivePath(path)
     setScreen('editor')
   }, [flushPage])
+
+  const handleQuoteToAgent = useCallback((quote: AgentQuoteInput) => {
+    flushPage()
+    setScreen('editor')
+    setMode('agent')
+    setAgentOpen(true)
+    const key = Date.now() + Math.random()
+    setAgentQuoteRequests((current) => [...current, { key, ...quote }])
+  }, [flushPage, setMode])
 
   useEffect(() => {
     window.smoo.setActiveDocument(screen === 'editor' ? activePath : null)
@@ -933,6 +944,7 @@ export default function App() {
                 filePath={activePath}
                 onRenamed={handlePageRenamed}
                 onTitleChange={handleTitleChange}
+                onQuoteToAgent={handleQuoteToAgent}
                 agentEnabled={mode === 'agent'}
                 agentOpen={agentOpen}
                 onToggleAgent={() => setAgentOpen((open) => !open)}
@@ -966,6 +978,12 @@ export default function App() {
                       filePath={activePath}
                       promptRequest={agentPromptRequest}
                       onPromptRequestHandled={() => setAgentPromptRequest(null)}
+                      quoteRequests={agentQuoteRequests}
+                      onQuoteRequestsHandled={(keys) =>
+                        setAgentQuoteRequests((current) =>
+                          current.filter((request) => !keys.includes(request.key)),
+                        )
+                      }
                       onClose={() => setAgentOpen(false)}
                     />
                   </>

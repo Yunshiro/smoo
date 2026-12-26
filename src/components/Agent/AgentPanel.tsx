@@ -1,5 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, Check, FileText, Plug, Sparkles, Square, Trash2, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from 'react'
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  FileText,
+  Plug,
+  Quote,
+  Sparkles,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type {
@@ -10,11 +23,42 @@ import type {
   AgentWriteApprovalStatus,
   AgentWriteMode,
 } from '../../../electron/types'
+import {
+  createQuoteBlock,
+  draftHasContent,
+  formatDraftForAgent,
+  initialDraftBlocks,
+  insertQuoteBlock,
+  removeQuoteBlock,
+  setQuoteExpanded,
+  updateDraftText,
+  updateQuoteAnnotation,
+  type AgentQuoteInput,
+  type AgentQuoteRequest,
+  type DraftBlock,
+  type DraftCursor,
+} from '../../lib/agentDraft'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useToast } from '../Toast/Toast'
 import './AgentPanel.css'
 
 type ChatLine = AgentChatLine
+
+type AutoGrowTextareaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value'> & {
+  value: string
+  maxHeight?: number
+}
+
+function AutoGrowTextarea({ value, maxHeight = 168, ...props }: AutoGrowTextareaProps) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`
+  }, [value, maxHeight])
+  return <textarea ref={ref} value={value} rows={1} {...props} />
+}
 
 function formatTokenCount(value: number) {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
@@ -132,6 +176,8 @@ type Props = {
   hidden?: boolean
   promptRequest?: { key: number; text: string } | null
   onPromptRequestHandled?: () => void
+  quoteRequests?: AgentQuoteRequest[]
+  onQuoteRequestsHandled?: (keys: number[]) => void
   onClose: () => void
 }
 
@@ -141,10 +187,12 @@ export function AgentPanel({
   hidden,
   promptRequest,
   onPromptRequestHandled,
+  quoteRequests,
+  onQuoteRequestsHandled,
   onClose,
 }: Props) {
   const { notify } = useToast()
-  const [draft, setDraft] = useState('')
+  const [blocks, setBlocks] = useState<DraftBlock[]>(() => initialDraftBlocks())
   const [baseUrl, setBaseUrl] = useState('')
   const [model, setModel] = useState('')
   const [keyDraft, setKeyDraft] = useState('')
@@ -168,8 +216,16 @@ export function AgentPanel({
   const [keyError, setKeyError] = useState('')
   const [rememberApproval, setRememberApproval] = useState(false)
   const [approvalBusy, setApprovalBusy] = useState(false)
+  const [replySelection, setReplySelection] = useState<{
+    text: string
+    left: number
+    top: number
+  } | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const composeRef = useRef<HTMLDivElement>(null)
+  const cursorRef = useRef<DraftCursor | null>(null)
+  const pendingFocusQuoteRef = useRef<string | null>(null)
+  const consumedQuoteKeysRef = useRef(new Set<number>())
   const contextWrapRef = useRef<HTMLDivElement>(null)
   const requestSeqRef = useRef(0)
   const activeRunIdsRef = useRef(new Set<string>())
@@ -177,6 +233,8 @@ export function AgentPanel({
   const pendingApprovalRef = useRef(false)
   const onPromptRequestHandledRef = useRef(onPromptRequestHandled)
   onPromptRequestHandledRef.current = onPromptRequestHandled
+  const onQuoteRequestsHandledRef = useRef(onQuoteRequestsHandled)
+  onQuoteRequestsHandledRef.current = onQuoteRequestsHandled
 
   useEffect(() => {
     pendingApprovalRef.current = lines.some(
@@ -190,11 +248,78 @@ export function AgentPanel({
   }, [lines, busy])
 
   useEffect(() => {
-    const el = textareaRef.current
+    const quoteId = pendingFocusQuoteRef.current
+    if (!quoteId) return
+    const el = composeRef.current?.querySelector<HTMLTextAreaElement>(
+      `textarea[data-quote-focus="${quoteId}"]`,
+    )
     if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 168)}px`
-  }, [draft])
+    pendingFocusQuoteRef.current = null
+    el.focus({ preventScroll: true })
+    const end = el.value.length
+    el.setSelectionRange(end, end)
+  }, [blocks])
+
+  useEffect(() => {
+    const requests = quoteRequests ?? []
+    const fresh = requests.filter((request) => !consumedQuoteKeysRef.current.has(request.key))
+    if (fresh.length === 0) return
+    const quotes = fresh.map((request) => createQuoteBlock(request))
+    for (const request of fresh) consumedQuoteKeysRef.current.add(request.key)
+    const baseCursor = cursorRef.current
+    setBlocks((current) => {
+      let next = current
+      let cursor = baseCursor
+      for (const quote of quotes) {
+        next = insertQuoteBlock(next, quote, cursor)
+        cursor = { blockId: quote.id, kind: 'annotation' }
+      }
+      return next
+    })
+    const last = quotes[quotes.length - 1]
+    cursorRef.current = { blockId: last.id, kind: 'annotation' }
+    pendingFocusQuoteRef.current = last.id
+    onQuoteRequestsHandledRef.current?.(fresh.map((request) => request.key))
+  }, [quoteRequests])
+
+  useEffect(() => {
+    const log = logRef.current
+    const updateReplySelection = () => {
+      const selection = window.getSelection()
+      if (!log || !selection || selection.isCollapsed || selection.rangeCount === 0) {
+        setReplySelection(null)
+        return
+      }
+      const anchor = selection.anchorNode
+      const focus = selection.focusNode
+      if (!anchor || !focus || !log.contains(anchor) || !log.contains(focus)) {
+        setReplySelection(null)
+        return
+      }
+      const anchorEl = anchor instanceof Element ? anchor : anchor.parentElement
+      const focusEl = focus instanceof Element ? focus : focus.parentElement
+      if (!anchorEl?.closest('.agent-markdown') || !focusEl?.closest('.agent-markdown')) {
+        setReplySelection(null)
+        return
+      }
+      const text = selection.toString().trim()
+      if (!text) {
+        setReplySelection(null)
+        return
+      }
+      const rect = selection.getRangeAt(0).getBoundingClientRect()
+      const left = Math.min(Math.max(rect.left + rect.width / 2, 88), window.innerWidth - 88)
+      const top = rect.top > 64 ? rect.top - 40 : rect.bottom + 8
+      setReplySelection({ text, left, top })
+    }
+    const clearReplySelection = () => setReplySelection(null)
+    document.addEventListener('selectionchange', updateReplySelection)
+    log?.addEventListener('scroll', clearReplySelection, { passive: true })
+    return () => {
+      document.removeEventListener('selectionchange', updateReplySelection)
+      log?.removeEventListener('scroll', clearReplySelection)
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -271,6 +396,7 @@ export function AgentPanel({
       setToolActivity(null)
       setRememberApproval(false)
       setApprovalBusy(false)
+      setReplySelection(null)
       void load()
     })
     const offTool = window.smoo.onAgentTool((activity) => {
@@ -427,12 +553,35 @@ export function AgentPanel({
   const endpointLabel = status.baseUrl ? hostOf(status.baseUrl) : ''
   const canSave = baseUrl.trim() !== '' && model.trim() !== '' && (status.configured || keyDraft.trim() !== '')
   const hasConversation = busy || lines.length > 0
+  const composeDisabled = !status.configured || replacing || clearing
+  const hasDraftContent = draftHasContent(blocks)
+
+  const appendQuote = (input: AgentQuoteInput) => {
+    const quote = createQuoteBlock(input)
+    const cursor = cursorRef.current
+    setBlocks((current) => insertQuoteBlock(current, quote, cursor))
+    cursorRef.current = { blockId: quote.id, kind: 'annotation' }
+    pendingFocusQuoteRef.current = quote.id
+  }
+
+  const recordCursor = (
+    blockId: string,
+    kind: 'text' | 'annotation',
+    el: HTMLTextAreaElement,
+  ) => {
+    cursorRef.current =
+      kind === 'text'
+        ? { blockId, kind: 'text', offset: el.selectionStart }
+        : { blockId, kind: 'annotation' }
+  }
 
   const send = (override?: string) => {
-    const text = (override ?? draft).trim()
+    const text = (override !== undefined ? override : formatDraftForAgent(blocks)).trim()
     if (!text || busy || !status.configured || replacing || clearing) return
     const requestSeq = ++requestSeqRef.current
-    setDraft('')
+    setBlocks(initialDraftBlocks())
+    cursorRef.current = null
+    pendingFocusQuoteRef.current = null
     setBusy(true)
     setStreamingId(null)
     setLines((current) => [...current, { id: crypto.randomUUID(), role: 'user', text }])
@@ -471,7 +620,7 @@ export function AgentPanel({
       setApprovalBusy(false)
       setContextOpen(false)
       notify('已清空当前对话', 'success')
-      textareaRef.current?.focus()
+      composeRef.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus()
     } catch (error) {
       notify(error instanceof Error ? error.message : '清空对话失败', 'error')
     } finally {
@@ -740,20 +889,123 @@ export function AgentPanel({
         }}
       >
         <div className="agent-input-shell">
-          <textarea
-            ref={textareaRef}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder={status.configured ? '描述你想让 Agent 做什么…' : '先保存接口配置'}
-            rows={1}
-            disabled={!status.configured || replacing || clearing}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault()
-                send()
+          <div className="agent-draft" ref={composeRef}>
+            {blocks.map((block) => {
+              if (block.kind === 'text') {
+                return (
+                  <AutoGrowTextarea
+                    key={block.id}
+                    className="agent-draft-text"
+                    value={block.text}
+                    placeholder={
+                      blocks.length === 1
+                        ? status.configured
+                          ? '描述你想让 Agent 做什么…'
+                          : '先保存接口配置'
+                        : ''
+                    }
+                    disabled={composeDisabled}
+                    onChange={(event) => {
+                      const el = event.currentTarget
+                      setBlocks((current) => updateDraftText(current, block.id, el.value))
+                      recordCursor(block.id, 'text', el)
+                    }}
+                    onFocus={(event) => recordCursor(block.id, 'text', event.currentTarget)}
+                    onClick={(event) => recordCursor(block.id, 'text', event.currentTarget)}
+                    onKeyUp={(event) => recordCursor(block.id, 'text', event.currentTarget)}
+                    onSelect={(event) => recordCursor(block.id, 'text', event.currentTarget)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                        event.preventDefault()
+                        send()
+                      }
+                    }}
+                  />
+                )
               }
-            }}
-          />
+              const isLong = block.text.length > 120 || block.text.split('\n').length > 3
+              return (
+                <div
+                  key={block.id}
+                  className={`agent-quote-block${block.expanded ? ' is-expanded' : ''}`}
+                >
+                  <div className="agent-quote-head">
+                    <span className="agent-quote-source" title={block.source}>
+                      <Quote size={11} strokeWidth={2} />
+                      <span>{block.source || '引用'}</span>
+                    </span>
+                    <span className="agent-quote-actions">
+                      {isLong && (
+                        <button
+                          type="button"
+                          className="agent-quote-action"
+                          aria-expanded={block.expanded}
+                          onClick={() =>
+                            setBlocks((current) =>
+                              setQuoteExpanded(current, block.id, !block.expanded),
+                            )
+                          }
+                        >
+                          {block.expanded ? (
+                            <ChevronUp size={12} strokeWidth={2} />
+                          ) : (
+                            <ChevronDown size={12} strokeWidth={2} />
+                          )}
+                          {block.expanded ? '收起' : '展开'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="agent-quote-action is-remove"
+                        title="移除引用"
+                        aria-label="移除引用"
+                        disabled={clearing}
+                        onClick={() => {
+                          setBlocks((current) => removeQuoteBlock(current, block.id))
+                          if (cursorRef.current?.blockId === block.id) cursorRef.current = null
+                          if (pendingFocusQuoteRef.current === block.id) {
+                            pendingFocusQuoteRef.current = null
+                          }
+                        }}
+                      >
+                        <X size={12} strokeWidth={2} />
+                      </button>
+                    </span>
+                  </div>
+                  <div
+                    className={`agent-quote-text${isLong && !block.expanded ? ' is-collapsed' : ''}`}
+                  >
+                    {block.text}
+                  </div>
+                  <AutoGrowTextarea
+                    className="agent-quote-annotation"
+                    data-quote-focus={block.id}
+                    value={block.annotation}
+                    placeholder="针对这段引用提问…"
+                    aria-label={`针对「${block.source || '引用'}」的提问`}
+                    disabled={composeDisabled}
+                    onChange={(event) => {
+                      const el = event.currentTarget
+                      setBlocks((current) =>
+                        updateQuoteAnnotation(current, block.id, el.value),
+                      )
+                      recordCursor(block.id, 'annotation', el)
+                    }}
+                    onFocus={(event) => recordCursor(block.id, 'annotation', event.currentTarget)}
+                    onClick={(event) => recordCursor(block.id, 'annotation', event.currentTarget)}
+                    onKeyUp={(event) => recordCursor(block.id, 'annotation', event.currentTarget)}
+                    onSelect={(event) => recordCursor(block.id, 'annotation', event.currentTarget)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                        event.preventDefault()
+                        send()
+                      }
+                    }}
+                  />
+                </div>
+              )
+            })}
+          </div>
           {busy ? (
             <button
               type="button"
@@ -771,7 +1023,7 @@ export function AgentPanel({
               className="agent-send"
               title="发送 (Enter)"
               aria-label="发送"
-              disabled={!status.configured || replacing || clearing || busy || !draft.trim()}
+              disabled={!status.configured || replacing || clearing || busy || !hasDraftContent}
             >
               <ArrowUp size={16} strokeWidth={2.2} />
             </button>
@@ -822,6 +1074,28 @@ export function AgentPanel({
           )}
         </div>
       </form>
+      {replySelection &&
+        createPortal(
+          <div
+            className="agent-reply-quote-toolbar"
+            style={{ left: replySelection.left, top: replySelection.top }}
+          >
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                const text = replySelection.text
+                setReplySelection(null)
+                window.getSelection()?.removeAllRanges()
+                appendQuote({ text, source: 'Agent 回复', annotation: '' })
+              }}
+            >
+              <Quote size={12} strokeWidth={2} />
+              引用到对话
+            </button>
+          </div>,
+          document.body,
+        )}
       <ConfirmDialog
         open={confirmingClear}
         title="清空当前对话？"

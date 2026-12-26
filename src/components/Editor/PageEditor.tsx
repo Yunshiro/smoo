@@ -7,7 +7,8 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { AlertTriangle, RotateCw } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { AlertTriangle, MessageSquarePlus, Quote, RotateCw } from 'lucide-react'
 import { composePage, countChars, splitPage, titleFromFileName } from '../../lib/pageTitle'
 import { fileBasename, samePath } from '../../lib/tree'
 import { cursorPositionAt, type CursorPosition } from '../../lib/cursorPosition'
@@ -26,15 +27,41 @@ import { OutlinePanel, type OutlineEntry } from './OutlinePanel'
 import { emptyFormat, type FormatAction, type FormatState } from './format'
 import { LiveEditor } from './LiveEditor'
 import type { FindReport, LiveEditorApi, OutlineHeading } from './editorTypes'
+import type { AgentQuoteInput } from '../../lib/agentDraft'
 import './PageTitle.css'
+import './SelectionQuote.css'
 
 type Props = {
   filePath: string
   onRenamed: (newPath: string, oldPath: string) => void
   onTitleChange?: (title: string) => void
+  onQuoteToAgent?: (quote: AgentQuoteInput) => void
   agentEnabled: boolean
   agentOpen: boolean
   onToggleAgent: () => void
+}
+
+type CapturedSelection = {
+  text: string
+  toolbarLeft: number
+  toolbarTop: number
+  popoverLeft: number
+  popoverTop: number
+}
+
+function captureAtPoint(
+  text: string,
+  anchor: { left: number; right: number; top: number; bottom: number },
+): CapturedSelection {
+  const center = (anchor.left + anchor.right) / 2
+  const toolbarLeft = Math.min(Math.max(center, 108), Math.max(108, window.innerWidth - 108))
+  const toolbarTop = anchor.top > 64 ? anchor.top - 40 : anchor.bottom + 8
+  const popoverTop =
+    anchor.bottom + 186 <= window.innerHeight
+      ? anchor.bottom + 10
+      : Math.max(12, anchor.top - 190)
+  const popoverLeft = Math.min(Math.max(anchor.left, 12), Math.max(12, window.innerWidth - 312))
+  return { text, toolbarLeft, toolbarTop, popoverLeft, popoverTop }
 }
 
 type TitleHistoryEntry = {
@@ -90,6 +117,7 @@ export function PageEditor({
   filePath,
   onRenamed,
   onTitleChange,
+  onQuoteToAgent,
   agentEnabled,
   agentOpen,
   onToggleAgent,
@@ -112,9 +140,15 @@ export function PageEditor({
     () => localStorage.getItem(OUTLINE_PIN_KEY) === '1',
   )
   const [outlineActiveId, setOutlineActiveId] = useState<string | null>('title')
+  const [bodySelection, setBodySelection] = useState<CapturedSelection | null>(null)
+  const [annotationTarget, setAnnotationTarget] = useState<CapturedSelection | null>(null)
+  const [annotationText, setAnnotationText] = useState('')
 
   const titleRef = useRef(title)
   const bodyRef = useRef(body)
+  const pageRef = useRef<HTMLDivElement>(null)
+  const annotationInputRef = useRef<HTMLTextAreaElement>(null)
+  const annotationPopoverRef = useRef<HTMLDivElement>(null)
   const sourceAreaRef = useRef<HTMLTextAreaElement>(null)
   const sourceMirrorRef = useRef<HTMLDivElement>(null)
   const focusModeTargetRef = useRef<'source' | 'editor' | null>(null)
@@ -164,6 +198,160 @@ export function PageEditor({
   notifyRef.current = notify
   onRenamedRef.current = onRenamed
   onTitleChangeRef.current = onTitleChange
+
+  const pageLabel = title.trim() || titleFromFileName(fileBasename(filePath))
+
+  const clearBodySelection = useCallback(() => {
+    setBodySelection(null)
+    const selection = window.getSelection()
+    if (selection && selection.rangeCount > 0) selection.removeAllRanges()
+    const area = sourceAreaRef.current
+    if (sourceModeRef.current && area) {
+      area.setSelectionRange(area.selectionEnd, area.selectionEnd)
+    }
+  }, [])
+
+  useEffect(() => {
+    setBodySelection(null)
+    setAnnotationTarget(null)
+    setAnnotationText('')
+  }, [filePath, sourceMode])
+
+  useEffect(() => {
+    if (sourceMode) {
+      setBodySelection(null)
+      return
+    }
+    const onSelectionChange = () => {
+      const root = pageRef.current
+      const live = root?.querySelector('.live-editor')
+      const selection = window.getSelection()
+      if (
+        !root ||
+        !live ||
+        !selection ||
+        selection.isCollapsed ||
+        selection.rangeCount === 0
+      ) {
+        setBodySelection(null)
+        return
+      }
+      const anchor = selection.anchorNode
+      const focus = selection.focusNode
+      if (!anchor || !focus || !live.contains(anchor) || !live.contains(focus)) {
+        setBodySelection(null)
+        return
+      }
+      const text = selection.toString().trim()
+      if (!text) {
+        setBodySelection(null)
+        return
+      }
+      const rect = selection.getRangeAt(0).getBoundingClientRect()
+      if (!rect || (rect.width === 0 && rect.height === 0)) {
+        setBodySelection(null)
+        return
+      }
+      setBodySelection(
+        captureAtPoint(text, {
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+        }),
+      )
+    }
+    document.addEventListener('selectionchange', onSelectionChange)
+    return () => document.removeEventListener('selectionchange', onSelectionChange)
+  }, [sourceMode])
+
+  useEffect(() => {
+    const onScroll = (event: Event) => {
+      const target = event.target
+      if (target instanceof Element && target.closest('.page-canvas')) {
+        setBodySelection(null)
+      }
+    }
+    window.addEventListener('scroll', onScroll, true)
+    return () => window.removeEventListener('scroll', onScroll, true)
+  }, [])
+
+  useEffect(() => {
+    if (!annotationTarget) return
+    const frame = requestAnimationFrame(() => {
+      annotationInputRef.current?.focus()
+    })
+    const onPointerDown = (event: PointerEvent) => {
+      const el = annotationPopoverRef.current
+      if (el && !el.contains(event.target as Node)) {
+        setAnnotationTarget(null)
+        setAnnotationText('')
+      }
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [annotationTarget])
+
+  const captureSourceSelection = useCallback(
+    (el: HTMLTextAreaElement, point?: { x: number; y: number }) => {
+      if (!sourceModeRef.current) return
+      const start = el.selectionStart
+      const end = el.selectionEnd
+      if (start === end) {
+        setBodySelection(null)
+        return
+      }
+      const text = el.value.slice(start, end).trim()
+      if (!text) {
+        setBodySelection(null)
+        return
+      }
+      if (point) {
+        setBodySelection(
+          captureAtPoint(text, {
+            left: point.x,
+            right: point.x,
+            top: point.y,
+            bottom: point.y,
+          }),
+        )
+        return
+      }
+      const rect = el.getBoundingClientRect()
+      const anchorTop = rect.top + Math.min(48, Math.max(12, rect.height * 0.2))
+      setBodySelection(
+        captureAtPoint(text, {
+          left: rect.left + rect.width * 0.25,
+          right: rect.left + rect.width * 0.75,
+          top: anchorTop,
+          bottom: anchorTop + 16,
+        }),
+      )
+    },
+    [],
+  )
+
+  const sendSelectionToAgent = (target: CapturedSelection, annotation = '') => {
+    if (!onQuoteToAgent) return
+    onQuoteToAgent({
+      text: target.text,
+      source: pageLabel,
+      annotation,
+    })
+    setAnnotationTarget(null)
+    setAnnotationText('')
+    clearBodySelection()
+  }
+
+  const submitAnnotation = () => {
+    const target = annotationTarget
+    const text = annotationText.trim()
+    if (!target || !text) return
+    sendSelectionToAgent(target, text)
+  }
 
   const clearTimer = useCallback(() => {
     if (timerRef.current) {
@@ -1357,7 +1545,7 @@ export function PageEditor({
   }
 
   return (
-    <div className="page-inner page-content" key={pageKey}>
+    <div className="page-inner page-content" key={pageKey} ref={pageRef}>
       <div className="page-head">
         <textarea
           ref={titleAreaRef}
@@ -1465,9 +1653,26 @@ export function PageEditor({
                 handleBodyChange(event.target.value)
                 updateSourceCursor(event.currentTarget)
               }}
-              onSelect={(event) => updateSourceCursor(event.currentTarget)}
-              onClick={(event) => updateSourceCursor(event.currentTarget)}
-              onKeyUp={(event) => updateSourceCursor(event.currentTarget)}
+              onSelect={(event) => {
+                updateSourceCursor(event.currentTarget)
+                captureSourceSelection(event.currentTarget)
+              }}
+              onMouseUp={(event) =>
+                captureSourceSelection(event.currentTarget, {
+                  x: event.clientX,
+                  y: event.clientY,
+                })
+              }
+              onClick={(event) => {
+                updateSourceCursor(event.currentTarget)
+                if (event.currentTarget.selectionStart === event.currentTarget.selectionEnd) {
+                  setBodySelection(null)
+                }
+              }}
+              onKeyUp={(event) => {
+                updateSourceCursor(event.currentTarget)
+                captureSourceSelection(event.currentTarget)
+              }}
               onFocus={(event) => updateSourceCursor(event.currentTarget)}
               onCompositionStart={handleBodyCompositionStart}
               onCompositionEnd={handleBodyCompositionEnd}
@@ -1496,6 +1701,97 @@ export function PageEditor({
           }}
         />
       )}
+      {bodySelection &&
+        !annotationTarget &&
+        onQuoteToAgent &&
+        createPortal(
+          <div
+            className="selection-quote-toolbar"
+            role="toolbar"
+            aria-label="选区操作"
+            style={{ left: bodySelection.toolbarLeft, top: bodySelection.toolbarTop }}
+          >
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                if (!bodySelection) return
+                sendSelectionToAgent(bodySelection)
+              }}
+            >
+              <Quote size={12} strokeWidth={2} />
+              引用到对话
+            </button>
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                if (!bodySelection) return
+                setAnnotationTarget(bodySelection)
+                setAnnotationText('')
+                setBodySelection(null)
+              }}
+            >
+              <MessageSquarePlus size={12} strokeWidth={2} />
+              批注
+            </button>
+          </div>,
+          document.body,
+        )}
+      {annotationTarget &&
+        createPortal(
+          <div
+            ref={annotationPopoverRef}
+            className="selection-annotation-popover"
+            role="dialog"
+            aria-label="添加批注"
+            style={{ left: annotationTarget.popoverLeft, top: annotationTarget.popoverTop }}
+          >
+            <div className="selection-annotation-quote">{annotationTarget.text}</div>
+            <textarea
+              ref={annotationInputRef}
+              className="selection-annotation-input"
+              value={annotationText}
+              placeholder="写下你对这段内容的问题…"
+              rows={3}
+              onChange={(event) => setAnnotationText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  setAnnotationTarget(null)
+                  setAnnotationText('')
+                  return
+                }
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault()
+                  submitAnnotation()
+                }
+              }}
+            />
+            <div className="selection-annotation-actions">
+              <button
+                type="button"
+                className="is-ghost"
+                onClick={() => {
+                  setAnnotationTarget(null)
+                  setAnnotationText('')
+                }}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="is-primary"
+                disabled={!annotationText.trim()}
+                onClick={submitAnnotation}
+              >
+                加入草稿
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
