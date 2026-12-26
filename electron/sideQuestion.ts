@@ -32,7 +32,7 @@ function clampText(value: unknown, limit: number) {
   return typeof value === 'string' ? value.trim().slice(0, limit) : ''
 }
 
-function sideModel(stored: StoredAgent): Model<'openai-completions'> {
+export function createEphemeralModel(stored: StoredAgent): Model<'openai-completions'> {
   const official = stored.baseUrl.includes('api.openai.com')
   const resolution = resolveContextWindow(stored.model, stored.contextWindow)
   return {
@@ -148,7 +148,7 @@ export async function runSideQuestion(input: {
         ? Math.floor(input.request.selectionOffset)
         : undefined
     emit({ requestId, type: 'start' })
-    const model = sideModel(stored)
+    const model = createEphemeralModel(stored)
     const rawHistory = Array.isArray(input.request?.history)
       ? input.request.history.slice(-LIMITS.history)
       : []

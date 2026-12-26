@@ -87,15 +87,44 @@ export function sliceContextAroundSelection(
   const needle = selection.trim()
   const index = resolveSelectionIndex(context, needle, selectionOffset)
   if (context.length <= limit) return { context, selectionOffset: index }
-  if (index < 0) return { context: context.slice(0, limit), selectionOffset: -1 }
-  const beforeBudget = Math.floor(Math.max(0, limit - needle.length) * 0.55)
-  let start = Math.max(0, index - beforeBudget)
-  const end = Math.min(context.length, start + limit)
-  if (end - start < limit) start = Math.max(0, end - limit)
-  return {
-    context: context.slice(start, Math.min(context.length, start + limit)),
-    selectionOffset: index - start,
+  if (index >= 0) {
+    const start = Math.max(
+      0,
+      Math.min(
+        index - Math.floor(Math.max(0, limit - needle.length) * 0.55),
+        context.length - limit,
+      ),
+    )
+    return {
+      context: context.slice(start, start + limit),
+      selectionOffset: index - start,
+    }
   }
+  if (needle) {
+    const plainContext = stripMarkdownFormatting(context)
+    const candidates = [needle, stripMarkdownFormatting(selection)].filter(
+      (value, candidateIndex, list) => value && list.indexOf(value) === candidateIndex,
+    )
+    for (const candidate of candidates) {
+      const plainIndex = plainContext.indexOf(candidate)
+      if (plainIndex < 0) continue
+      if (plainContext.length <= limit) {
+        return { context: plainContext, selectionOffset: plainIndex }
+      }
+      const start = Math.max(
+        0,
+        Math.min(
+          plainIndex - Math.floor(Math.max(0, limit - candidate.length) * 0.55),
+          plainContext.length - limit,
+        ),
+      )
+      return {
+        context: plainContext.slice(start, start + limit),
+        selectionOffset: plainIndex - start,
+      }
+    }
+  }
+  return { context: context.slice(0, limit), selectionOffset: -1 }
 }
 
 export function contextAroundSelection(

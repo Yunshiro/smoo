@@ -103,6 +103,28 @@ export type AgentSideStreamEvent =
   | { requestId: string; type: 'done'; stopped?: boolean }
   | { requestId: string; type: 'error'; message: string }
 
+export type AgentQuizHistoryTurn = {
+  question: string
+  answer: string
+  result: 'correct' | 'incorrect' | 'revealed'
+  hintUsed: boolean
+  viewedExplanation?: boolean
+}
+
+export type AgentQuizAction = 'question' | 'check' | 'reveal'
+
+export type AgentQuizInput = {
+  requestId: string
+  action: AgentQuizAction
+  selection: string
+  context: string
+  history: AgentQuizHistoryTurn[]
+  question?: string
+  answer?: string
+}
+
+export type AgentQuizStreamEvent = AgentSideStreamEvent
+
 export type SearchHit = {
   path: string
   title: string

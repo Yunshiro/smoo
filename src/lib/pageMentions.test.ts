@@ -176,4 +176,14 @@ describe('page mentions', () => {
     expect(centeredOnSecond).not.toContain('【第一次】')
     expect(contextAroundSelection(context, selection, 60, first)).toContain('【第一次】')
   })
+
+  it('locates rendered selections inside markdown-formatted long notes', () => {
+    const selection = '重要条件 与 code'
+    const context = `${'很长的前文'.repeat(60)}**重要条件** 与 \`code\`${'很长的后文'.repeat(60)}`
+    const clipped = contextAroundSelection(context, selection, 120)
+    expect(clipped.length).toBeLessThanOrEqual(120)
+    expect(clipped).toContain(selection)
+    expect(clipped).not.toContain('**')
+    expect(contextAroundSelection(context, '不存在的选文', 40)).toBe(context.slice(0, 40))
+  })
 })

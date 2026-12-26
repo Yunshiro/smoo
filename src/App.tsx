@@ -29,6 +29,7 @@ import { TopBar } from './components/TopBar/TopBar'
 import { PageEditor } from './components/Editor/PageEditor'
 import { SettingsPage } from './components/Settings/SettingsPage'
 import { AgentPanel } from './components/Agent/AgentPanel'
+import { QuizPanel, type QuizTarget } from './components/Agent/QuizPanel'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette/CommandPalette'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { ImageManagerDialog } from './components/ImageManager/ImageManagerDialog'
@@ -172,6 +173,7 @@ export default function App() {
     absolutePath: string
     message: string
   } | null>(null)
+  const [quizTarget, setQuizTarget] = useState<(QuizTarget & { key: number }) | null>(null)
   const [imageManagerOpen, setImageManagerOpen] = useState(false)
 
   const treeRef = useRef(workspace.tree)
@@ -384,6 +386,15 @@ export default function App() {
       setLocateRequest(null)
     }
   }, [activePath, locateRequest])
+
+  useEffect(() => {
+    setQuizTarget(null)
+  }, [root])
+
+  const handleStartQuiz = useCallback((target: QuizTarget) => {
+    setScreen('editor')
+    setQuizTarget({ ...target, key: Date.now() + Math.random() })
+  }, [])
 
   useEffect(() => {
     window.smoo.setActiveDocument(screen === 'editor' ? activePath : null)
@@ -1011,6 +1022,7 @@ export default function App() {
                 onRenamed={handlePageRenamed}
                 onTitleChange={handleTitleChange}
                 onQuoteToAgent={handleQuoteToAgent}
+                onStartQuiz={handleStartQuiz}
                 locateRequest={locateRequest}
                 onLocateHandled={(key) =>
                   setLocateRequest((current) => (current?.key === key ? null : current))
@@ -1073,6 +1085,13 @@ export default function App() {
         commands={commands}
         onSelect={handleSelect}
       />
+      {quizTarget && (
+        <QuizPanel
+          key={quizTarget.key}
+          target={quizTarget}
+          onClose={() => setQuizTarget(null)}
+        />
+      )}
       <ImageManagerDialog open={imageManagerOpen} onClose={() => setImageManagerOpen(false)} />
       <ConfirmDialog
         open={citationNotice !== null}

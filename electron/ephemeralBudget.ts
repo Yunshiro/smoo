@@ -1,4 +1,5 @@
 import { estimateTextTokens } from './agentContext'
+import { stripMarkdownFormatting } from '../src/lib/pageMentions'
 
 export type EphemeralTurn = {
   role: 'user' | 'assistant'
@@ -39,15 +40,32 @@ export function clipAroundSelection(
       ? Math.max(0, Math.floor(selectionOffset)) - trimShift
       : undefined
   const index = resolveSelectionIndex(full, needle, adjustedOffset)
-  if (index < 0) return clipTextToTokens(full, maxTokens)
+  if (index >= 0) return clipSelectionWindow(full, index, needle.length, maxTokens)
+  const plain = stripMarkdownFormatting(full)
+  const candidates = [needle, stripMarkdownFormatting(selection)].filter(
+    (value, candidateIndex, list) => value && list.indexOf(value) === candidateIndex,
+  )
+  for (const candidate of candidates) {
+    const plainIndex = plain.indexOf(candidate)
+    if (plainIndex >= 0) return clipSelectionWindow(plain, plainIndex, candidate.length, maxTokens)
+  }
+  return clipTextToTokens(full, maxTokens)
+}
+
+function clipSelectionWindow(
+  text: string,
+  index: number,
+  needleLength: number,
+  maxTokens: number,
+): string {
   const windowChars = maxTokens
-  if (full.length <= windowChars) return full
-  const remaining = Math.max(0, windowChars - needle.length)
+  if (text.length <= windowChars) return text
+  const remaining = Math.max(0, windowChars - needleLength)
   const beforeBudget = Math.floor(remaining * 0.55)
   let start = Math.max(0, index - beforeBudget)
-  const end = Math.min(full.length, start + windowChars)
-  if (end - start < windowChars) start = Math.max(0, full.length - windowChars)
-  const snippet = full.slice(start, Math.min(full.length, start + windowChars))
+  const end = Math.min(text.length, start + windowChars)
+  if (end - start < windowChars) start = Math.max(0, text.length - windowChars)
+  const snippet = text.slice(start, Math.min(text.length, start + windowChars))
   return estimateTextTokens(snippet) <= maxTokens
     ? snippet
     : clipTextToTokens(snippet, maxTokens)

@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   AgentContextSnapshot,
   AgentHistory,
+  AgentQuizInput,
+  AgentQuizStreamEvent,
   AgentSideQuestionInput,
   AgentSideStreamEvent,
   AgentStatus,
@@ -82,6 +84,9 @@ export type SmooApi = {
   askAgentSide: (input: AgentSideQuestionInput) => Promise<void>
   abortAgentSide: (requestId: string) => Promise<void>
   onAgentSideStream: (cb: (event: AgentSideStreamEvent) => void) => () => void
+  askAgentQuiz: (input: AgentQuizInput) => Promise<void>
+  abortAgentQuiz: (requestId: string) => Promise<void>
+  onAgentQuizStream: (cb: (event: AgentQuizStreamEvent) => void) => () => void
   agentWriteMode: () => Promise<AgentWriteMode>
   setAgentWriteMode: (mode: AgentWriteMode) => Promise<AgentWriteMode>
   pendingAgentWritePermission: () => Promise<AgentWriteApprovalRequest | null>
@@ -210,6 +215,13 @@ const api: SmooApi = {
     const handler = (_event: unknown, payload: AgentSideStreamEvent) => cb(payload)
     ipcRenderer.on('agent:side-stream', handler)
     return () => ipcRenderer.removeListener('agent:side-stream', handler)
+  },
+  askAgentQuiz: (input) => ipcRenderer.invoke('agent:quiz-ask', input),
+  abortAgentQuiz: (requestId) => ipcRenderer.invoke('agent:quiz-abort', requestId),
+  onAgentQuizStream: (cb) => {
+    const handler = (_event: unknown, payload: AgentQuizStreamEvent) => cb(payload)
+    ipcRenderer.on('agent:quiz-stream', handler)
+    return () => ipcRenderer.removeListener('agent:quiz-stream', handler)
   },
   agentWriteMode: () => ipcRenderer.invoke('agent:get-write-mode'),
   setAgentWriteMode: (mode) => ipcRenderer.invoke('agent:set-write-mode', mode),
