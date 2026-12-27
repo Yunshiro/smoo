@@ -116,20 +116,20 @@ export function UpdateSection() {
     title = '已是最新版本'
     description = ''
   } else if (phase === 'available' && release) {
-    title = `发现新版本 ${versionLabel(release.version)}`
+    title = '发现新版本'
     description = release.title && release.title !== release.tag ? release.title : ''
   } else if (phase === 'downloading' && release) {
     title = `正在下载 ${versionLabel(release.version)}`
-    description = '下载完成后将自动安装并重启应用。'
+    description = ''
   } else if (phase === 'downloaded') {
     title = '更新安装包已下载'
-    description = '当前环境无法自动安装，请点击「打开安装程序」完成安装。'
+    description = '当前环境无法自动安装。'
   } else if (phase === 'installing' && release) {
     title = `正在安装 ${versionLabel(release.version)}`
     description = '应用即将自动退出并重新启动。'
   } else if (phase === 'error') {
     title = '检查或下载更新失败'
-    description = '请检查网络连接后重试，或打开发布页手动下载安装包。'
+    description = '请检查网络连接后重试。'
   } else if (phase === 'idle' && state) {
     title = '检查更新'
     description = ''

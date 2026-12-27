@@ -1035,7 +1035,7 @@ export function AgentPanel({
               </span>
               <div>
                 <strong>连接模型</strong>
-                <p>OpenAI 兼容接口 · 配置保存在 .smoo/config.json，密钥不回显</p>
+                <p>OpenAI 兼容接口</p>
               </div>
             </div>
             <label>
@@ -1426,7 +1426,7 @@ export function AgentPanel({
                 disabled={clearing}
                 onClick={() => void changeWriteMode('manual')}
               >
-                manual
+                手动
               </button>
               <button
                 type="button"
@@ -1436,7 +1436,7 @@ export function AgentPanel({
                 disabled={clearing}
                 onClick={() => void changeWriteMode('auto')}
               >
-                auto
+                自动
               </button>
             </div>
             {(clearing || toolActivity || busy) && (

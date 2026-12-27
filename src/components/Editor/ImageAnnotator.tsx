@@ -1035,7 +1035,6 @@ export function ImageAnnotator({ pagePath, src, alt, onCancel, onSaved }: Props)
                 type="button"
                 className={tool === 'brush' ? 'annot-tool is-on' : 'annot-tool'}
                 onClick={() => selectTool('brush')}
-                title="画笔"
                 aria-pressed={tool === 'brush'}
               >
                 <Brush size={15} strokeWidth={1.8} />
@@ -1045,7 +1044,7 @@ export function ImageAnnotator({ pagePath, src, alt, onCancel, onSaved }: Props)
                 type="button"
                 className={tool === 'eraser' ? 'annot-tool is-on' : 'annot-tool'}
                 onClick={() => selectTool('eraser')}
-                title="橡皮擦（露出原图）"
+                title="擦除已添加内容，露出原图"
                 aria-pressed={tool === 'eraser'}
               >
                 <Eraser size={15} strokeWidth={1.8} />
@@ -1055,7 +1054,6 @@ export function ImageAnnotator({ pagePath, src, alt, onCancel, onSaved }: Props)
                 type="button"
                 className={tool === 'rect' ? 'annot-tool is-on' : 'annot-tool'}
                 onClick={() => selectTool('rect')}
-                title="矩形"
                 aria-pressed={tool === 'rect'}
               >
                 <Square size={15} strokeWidth={1.8} />
@@ -1065,7 +1063,6 @@ export function ImageAnnotator({ pagePath, src, alt, onCancel, onSaved }: Props)
                 type="button"
                 className={tool === 'text' ? 'annot-tool is-on' : 'annot-tool'}
                 onClick={() => selectTool('text')}
-                title="文字（完成后可拖动）"
                 aria-pressed={tool === 'text'}
               >
                 <Type size={15} strokeWidth={1.8} />
@@ -1116,9 +1113,6 @@ export function ImageAnnotator({ pagePath, src, alt, onCancel, onSaved }: Props)
                     {tool === 'eraser' ? eraserSize : brushSize}px
                   </span>
                 </label>
-              )}
-              {tool === 'pan' && (
-                <span className="annot-text-hint">拖动查看 · 空格/中键临时移动</span>
               )}
               {tool === 'text' && (
                 <>

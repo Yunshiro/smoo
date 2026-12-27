@@ -104,37 +104,32 @@ function WorkspaceConfigSection() {
   }
   return (
     <section className="settings-group">
-      <h2>工作区配置文件</h2>
-      <div className="settings-card integration-card">
-        <div className="integration-head">
-          <div className="integration-copy">
-            <p>点击「打开」用默认编辑器编辑 JSON。</p>
-          </div>
-          <button type="button" className="integration-btn" onClick={() => void openFolder()}>
-            <FolderOpen size={13} strokeWidth={1.8} />
-            打开 .smoo 文件夹
-          </button>
-        </div>
-        <div className="config-file-list">
-          {configFileEntries.map((entry) => (
-            <div key={entry.name} className="config-file-row">
-              <div className="config-file-copy">
-                <code>.smoo/{entry.name}</code>
-                <span>
-                  {entry.label} · {entry.hint}
-                </span>
-              </div>
-              <button
-                type="button"
-                className="integration-btn is-small"
-                onClick={() => void openConfigFile(entry.name, notify)}
-              >
-                <FileText size={12} strokeWidth={1.8} />
-                打开
-              </button>
+      <div className="integration-section-head">
+        <h2>工作区配置文件</h2>
+        <button type="button" className="integration-btn is-small" onClick={() => void openFolder()}>
+          <FolderOpen size={13} strokeWidth={1.8} />
+          打开 .smoo 文件夹
+        </button>
+      </div>
+      <div className="settings-card config-file-list">
+        {configFileEntries.map((entry) => (
+          <div key={entry.name} className="config-file-row">
+            <div className="config-file-copy">
+              <code>.smoo/{entry.name}</code>
+              <span>
+                {entry.label} · {entry.hint}
+              </span>
             </div>
-          ))}
-        </div>
+            <button
+              type="button"
+              className="integration-btn is-small"
+              onClick={() => void openConfigFile(entry.name, notify)}
+            >
+              <FileText size={12} strokeWidth={1.8} />
+              打开
+            </button>
+          </div>
+        ))}
       </div>
     </section>
   )
@@ -284,35 +279,21 @@ function McpClientSection() {
 
   return (
     <section className="settings-group">
-      <h2>MCP 工具（Agent 可调用）</h2>
+      <div className="integration-section-head">
+        <h2>MCP 工具（Agent 可调用）</h2>
+        <button
+          type="button"
+          className="integration-btn is-primary"
+          onClick={() => {
+            setShowForm((value) => !value)
+            if (showForm) resetForm()
+          }}
+        >
+          <Plus size={13} strokeWidth={2} />
+          {showForm ? '收起' : '添加服务器'}
+        </button>
+      </div>
       <div className="settings-card integration-card">
-        <div className="integration-head">
-          <div className="integration-copy">
-            <p>支持 stdio / Streamable HTTP，调用权限见下方。</p>
-          </div>
-          <div className="integration-head-actions">
-            <button
-              type="button"
-              className="integration-btn is-small"
-              onClick={() => void openConfigFile('mcp.json', notify)}
-            >
-              <FileText size={12} strokeWidth={1.8} />
-              打开 mcp.json
-            </button>
-            <button
-              type="button"
-              className="integration-btn is-primary"
-              onClick={() => {
-                setShowForm((value) => !value)
-                if (showForm) resetForm()
-              }}
-            >
-              <Plus size={13} strokeWidth={2} />
-              {showForm ? '收起' : '添加服务器'}
-            </button>
-          </div>
-        </div>
-
         {loadError && <p className="integration-error">{loadError}</p>}
         {status?.error && <p className="integration-error">{status.error}</p>}
 
@@ -626,19 +607,9 @@ function BuiltInServerSection() {
       <div className="settings-card integration-card">
         <div className="integration-head">
           <div className="integration-copy">
-            <p>
-              外部工具可读写当前工作区；配置保存在 <code>.smoo/mcp-server.json</code>。
-            </p>
+            <p>外部工具可读写当前工作区。</p>
           </div>
           <div className="integration-head-actions">
-            <button
-              type="button"
-              className="integration-btn is-small"
-              onClick={() => void openConfigFile('mcp-server.json', notify)}
-            >
-              <FileText size={12} strokeWidth={1.8} />
-              打开 mcp-server.json
-            </button>
             <button
               type="button"
               className={status?.enabled ? 'integration-btn' : 'integration-btn is-primary'}
@@ -913,19 +884,9 @@ function GitSection() {
       <div className="settings-card integration-card">
         <div className="integration-head">
           <div className="integration-copy">
-            <p>
-              配置保存在 <code>.smoo/git.json</code>；未安装 Git 时自动使用内置实现（仅 HTTPS）。
-            </p>
+            <p>未安装 Git 时自动使用内置实现（仅 HTTPS）。</p>
           </div>
           <div className="integration-head-actions">
-            <button
-              type="button"
-              className="integration-btn is-small"
-              onClick={() => void openConfigFile('git.json', notify)}
-            >
-              <FileText size={12} strokeWidth={1.8} />
-              打开 git.json
-            </button>
             <button
               type="button"
               className="integration-btn is-small"
@@ -1013,7 +974,6 @@ function GitSection() {
                 <strong>
                   <Cloud size={14} strokeWidth={1.8} /> 远程仓库同步
                 </strong>
-                <p>同步 = 提交 + 拉取合并 + 推送。</p>
               </div>
 
               {status.isRepo && status.remoteUrl ? (
@@ -1107,9 +1067,7 @@ function GitSection() {
                     <Sparkles size={13} strokeWidth={1.8} />
                     Agent 一键配置
                   </button>
-                  <span className="integration-footnote">
-                    保存远程配置时如果工作区还不是 Git 仓库，会自动初始化。
-                  </span>
+                  <span className="integration-footnote">非 Git 仓库会自动初始化。</span>
                 </div>
               </div>
 
@@ -1119,6 +1077,7 @@ function GitSection() {
                     <button
                       type="button"
                       className="integration-btn is-primary"
+                      title="同步 = 提交 + 拉取合并 + 推送"
                       disabled={busy !== null || syncBusy || !remoteConfigured}
                       onClick={() => void runRemoteAction('sync')}
                     >
@@ -1192,11 +1151,6 @@ function LinkAndCommandsSection() {
     <section className="settings-group">
       <h2>链接与命令</h2>
       <div className="settings-card integration-card">
-        <div className="integration-copy">
-          <p>
-            已注册 <code>smoo://</code> 协议，格式见下方示例。
-          </p>
-        </div>
         <div className="mcp-config-preview">
           <div className="mcp-config-preview-head">
             <span>示例链接</span>
@@ -1222,21 +1176,12 @@ function LinkAndCommandsSection() {
             <Plug size={14} strokeWidth={1.8} /> Slash 命令与页面模板
           </strong>
           <p>
-            自定义命令写入 <code>.smoo/commands.json</code>：<code>prompt</code> 发给 Agent，
-            <code>template</code> 创建新页面。
+            自定义命令：<code>prompt</code> 发给 Agent，<code>template</code> 创建新页面。
           </p>
         </div>
         <div className="mcp-config-preview">
           <div className="mcp-config-preview-head">
-            <span>.smoo/commands.json 示例</span>
-            <button
-              type="button"
-              className="integration-btn is-small"
-              onClick={() => void openConfigFile('commands.json', notify)}
-            >
-              <FileText size={12} strokeWidth={1.8} />
-              打开 commands.json
-            </button>
+            <span>示例</span>
           </div>
           <pre>{commandExample}</pre>
         </div>

@@ -190,13 +190,7 @@ function TerminalSettings() {
         <div className="cli-head">
           <div className="cli-copy">
             <strong>在终端中打开工作区</strong>
-            <p>
-              在终端用 <code>smoo</code> 打开工作区，已运行时切换当前窗口。
-            </p>
-          </div>
-          <div className="cli-terminal" aria-hidden>
-            <span className="cli-prompt">$</span>
-            <span>smoo .</span>
+            <p>已运行时切换当前窗口。</p>
           </div>
         </div>
         <div className="cli-usage">
@@ -235,7 +229,6 @@ function TerminalSettings() {
             命令所在目录尚未加入 PATH，请重新打开终端，或手动将该目录加入环境变量。
           </p>
         )}
-        {failed && <p className="cli-hint">无法读取终端命令状态，请稍后重新打开设置。</p>}
         <div className="cli-actions">
           {installed ? (
             <>
@@ -267,7 +260,7 @@ function TerminalSettings() {
             </button>
           )}
         </div>
-        <p className="cli-footnote">仅当前用户生效 · 安装后重开终端</p>
+        <p className="cli-footnote">仅当前用户生效</p>
       </div>
     </section>
   )

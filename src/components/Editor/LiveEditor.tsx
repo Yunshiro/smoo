@@ -1020,7 +1020,6 @@ export function LiveEditor({
                   setAnnotator(selectedImage)
                   setLightbox(null)
                 }}
-                title="编辑图片"
               >
                 <ImageIcon size={13} strokeWidth={1.8} />
                 编辑图片

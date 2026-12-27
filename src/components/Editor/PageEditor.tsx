@@ -1188,7 +1188,6 @@ export function PageEditor({
         setSaveState('error')
         setLoading(false)
         setLoadError('切换页面时保存失败，已保留当前内容，请重试')
-        notifyRef.current('切换页面时保存失败，已保留当前内容', 'error')
         return
       }
       dirtyRef.current = false
@@ -1379,13 +1378,7 @@ export function PageEditor({
     const onSave = () => {
       if (!loadedRef.current) return
       const ok = flushSilent()
-      if (ok) {
-        setSaveState('saved')
-        notifyRef.current('已保存', 'success')
-      } else {
-        setSaveState('error')
-        notifyRef.current('保存失败', 'error')
-      }
+      setSaveState(ok ? 'saved' : 'error')
     }
     const onFlush = () => {
       flushSilent()
