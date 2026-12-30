@@ -215,6 +215,17 @@ function decodeDestination(dest: string) {
   return { wrapped, decoded }
 }
 
+function markdownImageDestination(relativePath: string, preferAngle: boolean) {
+  const needsAngle = preferAngle || /[\s()<>#?]/.test(relativePath)
+  if (!needsAngle) return relativePath
+  if (!/[<>\r\n]/.test(relativePath)) return `<${relativePath}>`
+  const encoded = relativePath
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')
+  return `<${encoded}>`
+}
+
 async function rebaseMarkdownFile(
   root: string,
   oldPagePath: string,
@@ -237,7 +248,7 @@ async function rebaseMarkdownFile(
     if (!imageMimeForPath(absolute) || !existsSync(absolute)) return full
     const rebased = toPosix(path.relative(newDir, absolute))
     if (!rebased) return full
-    const rendered = wrapped ? `<${rebased}>` : rebased
+    const rendered = markdownImageDestination(rebased, wrapped)
     if (rendered === dest) return full
     changed = true
     return `${prefix}${rendered}`

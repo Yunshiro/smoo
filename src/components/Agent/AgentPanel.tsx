@@ -319,6 +319,7 @@ export function AgentPanel({
   const contextWrapRef = useRef<HTMLDivElement>(null)
   const requestSeqRef = useRef(0)
   const activeRunIdsRef = useRef(new Set<string>())
+  const finishedRunIdsRef = useRef(new Set<string>())
   const consumedPromptRef = useRef<number | null>(null)
   const pendingApprovalRef = useRef(false)
   const onPromptRequestHandledRef = useRef(onPromptRequestHandled)
@@ -490,9 +491,54 @@ export function AgentPanel({
         if (cancelled || generation !== loadGeneration) return
         setStatus(next)
         setWriteMode(mode)
-        setLines(history.lines)
         setContext(history.context)
         applyPages(pages)
+        const activeId = history.activeRunId ?? null
+        if (activeId && finishedRunIdsRef.current.has(activeId)) {
+          const snapshotText = history.activeText ?? ''
+          setLines(
+            history.lines.map((line) =>
+              line.role === 'agent' && line.id === activeId
+                ? { ...line, text: snapshotText || line.text, interrupted: false }
+                : line,
+            ),
+          )
+          window.setTimeout(() => {
+            if (!cancelled) void load()
+          }, 120)
+          return
+        }
+        if (activeId) {
+          activeRunIdsRef.current.add(activeId)
+          setBusy(true)
+          setStreamingId(activeId)
+          const snapshotText = history.activeText ?? ''
+          setLines((current) => {
+            const currentLine = current.find(
+              (line) => line.role === 'agent' && line.id === activeId,
+            )
+            const currentText = currentLine && currentLine.role === 'agent' ? currentLine.text : ''
+            let found = false
+            const lines = history.lines.map((line) => {
+              if (line.role !== 'agent' || line.id !== activeId) return line
+              found = true
+              const text =
+                currentText.length > snapshotText.length ? currentText : snapshotText
+              return { ...line, text, interrupted: false }
+            })
+            if (found) return lines
+            return [
+              ...lines,
+              {
+                id: activeId,
+                role: 'agent' as const,
+                text: currentText.length > snapshotText.length ? currentText : snapshotText,
+              },
+            ]
+          })
+        } else {
+          setLines(history.lines)
+        }
       } catch {
         // Keep the panel usable even if the session file cannot be read.
       }
@@ -545,6 +591,7 @@ export function AgentPanel({
     const offWorkspace = window.smoo.onWorkspaceChanged(() => {
       requestSeqRef.current += 1
       activeRunIdsRef.current.clear()
+      finishedRunIdsRef.current.clear()
       setLines([])
       setContext(null)
       setContextOpen(false)
@@ -581,7 +628,11 @@ export function AgentPanel({
         activeRunIdsRef.current.add(event.id)
         setBusy(true)
         setStreamingId(event.id)
-        setLines((current) => [...current, { id: event.id, role: 'agent', text: '' }])
+        setLines((current) =>
+          current.some((line) => line.id === event.id)
+            ? current
+            : [...current, { id: event.id, role: 'agent', text: '', interrupted: false }],
+        )
       } else if (event.type === 'delta') {
         if (!activeRunIdsRef.current.has(event.id)) return
         setLines((current) =>
@@ -593,10 +644,25 @@ export function AgentPanel({
         )
       } else if (event.type === 'done') {
         activeRunIdsRef.current.delete(event.id)
+        finishedRunIdsRef.current.add(event.id)
+        const finalText = event.text
         if (event.stopped) {
+          setLines((current) => {
+            if (!current.some((line) => line.role === 'agent' && line.id === event.id)) {
+              return [...current, { id: event.id, role: 'agent', text: finalText ?? '', stopped: true }]
+            }
+            return current.map((line) =>
+              line.role === 'agent' && line.id === event.id
+                ? { ...line, ...(finalText !== undefined ? { text: finalText } : {}), stopped: true }
+                : line,
+            )
+          })
+        } else if (finalText !== undefined) {
           setLines((current) =>
             current.map((line) =>
-              line.role === 'agent' && line.id === event.id ? { ...line, stopped: true } : line,
+              line.role === 'agent' && line.id === event.id
+                ? { ...line, text: finalText }
+                : line,
             ),
           )
         }
@@ -604,8 +670,8 @@ export function AgentPanel({
         setStreamingId(null)
         setToolActivity(null)
       } else if (event.type === 'error') {
-        if (event.id && !activeRunIdsRef.current.has(event.id)) return
         activeRunIdsRef.current.delete(event.id)
+        if (event.id) finishedRunIdsRef.current.add(event.id)
         const message = event.message || '没有收到回复'
         setBusy(false)
         setStreamingId(null)

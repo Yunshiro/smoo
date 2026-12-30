@@ -838,7 +838,7 @@ export function PageEditor({
       kind: 'title',
     }
     const bodyItems: OutlineEntry[] = sourceMode
-      ? extractMarkdownOutline(body).map((heading, index) => ({
+      ? extractMarkdownOutline(body, { skipFrontmatter: false }).map((heading, index) => ({
           id: `h-${index}`,
           level: heading.level,
           text: heading.text,
@@ -1276,15 +1276,28 @@ export function PageEditor({
         })
     }
 
+    const keepLocalContent = () => {
+      if (!dirtyRef.current) {
+        dirtyRef.current = true
+        scheduleSave()
+      }
+    }
+
     const offAgent = window.smoo.onAgentPage((updated) => {
       if (!samePath(updated, currentPathRef.current)) return
+      if (dirtyRef.current || pendingWritesRef.current > 0) {
+        keepLocalContent()
+        notifyRef.current('Agent 已写回当前页面，已保留当前未保存内容', 'info')
+        return
+      }
       applyExternal(updated, 'Agent 已写回当前页面')
     })
 
     const offFile = window.smoo.onFileChanged((paths) => {
       const current = currentPathRef.current
       if (!current || !paths.some((item) => samePath(item, current))) return
-      if (dirtyRef.current) {
+      if (dirtyRef.current || pendingWritesRef.current > 0) {
+        keepLocalContent()
         notifyRef.current('外部有修改，已保留当前内容', 'info')
         return
       }
@@ -1353,7 +1366,7 @@ export function PageEditor({
       window.removeEventListener('smoo:path-renamed', onPathRenamed)
       window.removeEventListener('smoo:path-moved', onPathMoved)
     }
-  }, [clearTimer, updateFind])
+  }, [clearTimer, scheduleSave, updateFind])
 
   // Window lifecycle: save on close, implement Cmd/Ctrl+S and flush requests.
   useEffect(() => {

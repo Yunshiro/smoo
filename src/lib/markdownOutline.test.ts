@@ -44,6 +44,12 @@ describe('extractMarkdownOutline', () => {
     expect(outline[1].offset).toBe(markdown.indexOf('###### Last'))
   })
 
+  it('does not treat horizontal rules as frontmatter when frontmatter was already stripped', () => {
+    const body = ['---', '', '## Hidden', '', '---', '', '## Shown'].join('\n')
+    const outline = extractMarkdownOutline(body, { skipFrontmatter: false })
+    expect(outline.map((item) => item.text)).toEqual(['Hidden', 'Shown'])
+  })
+
   it('returns an empty list when there are no headings', () => {
     expect(extractMarkdownOutline('just a paragraph\nsecond line')).toEqual([])
   })

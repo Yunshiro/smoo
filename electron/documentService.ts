@@ -318,6 +318,38 @@ export async function appendPage(
   return writePage(root, current.path, content, options)
 }
 
+function collectSectionHeadings(lines: string[]) {
+  const headingPattern = /^(#{1,6})\s+(.*?)\s*#*\s*$/
+  const fencePattern = /^ {0,3}(`{3,}|~{3,})(.*)$/
+  const headings: Array<{ index: number; level: number; text: string }> = []
+  let fence: { char: string; length: number } | null = null
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]
+    const fenceMatch = fencePattern.exec(line)
+    if (fenceMatch) {
+      const marker = fenceMatch[1]
+      if (!fence) {
+        if (marker[0] !== '`' || !fenceMatch[2].includes('`')) {
+          fence = { char: marker[0], length: marker.length }
+          continue
+        }
+      } else if (
+        marker[0] === fence.char &&
+        marker.length >= fence.length &&
+        fenceMatch[2].trim() === ''
+      ) {
+        fence = null
+        continue
+      }
+    }
+    if (fence) continue
+    const match = headingPattern.exec(line)
+    if (!match) continue
+    headings.push({ index, level: match[1].length, text: match[2] })
+  }
+  return headings
+}
+
 export async function replaceSection(
   root: string,
   pagePath: string,
@@ -330,27 +362,21 @@ export async function replaceSection(
   if (!cleanedHeading) throw new Error('请提供小节标题')
   const replacement = String(content ?? '').replace(/\s+$/, '')
   const lines = current.body.split('\n')
-  const headingPattern = /^(#{1,6})\s+(.*?)\s*#*\s*$/
-  let start = -1
-  let level = 0
-  for (let i = 0; i < lines.length; i += 1) {
-    const match = lines[i].match(headingPattern)
-    if (match && match[2].trim().toLowerCase() === cleanedHeading.toLowerCase()) {
-      start = i
-      level = match[1].length
-      break
-    }
-  }
+  const headings = collectSectionHeadings(lines)
+  const match = headings.find(
+    (heading) => heading.text.trim().toLowerCase() === cleanedHeading.toLowerCase(),
+  )
+  const start = match?.index ?? -1
+  const level = match?.level ?? 0
   let nextBody: string
   if (start === -1) {
     const block = `## ${cleanedHeading}\n\n${replacement}`
     nextBody = `${current.body.replace(/\s+$/, '')}\n\n${block}`
   } else {
     let end = lines.length
-    for (let i = start + 1; i < lines.length; i += 1) {
-      const match = lines[i].match(headingPattern)
-      if (match && match[1].length <= level) {
-        end = i
+    for (const heading of headings) {
+      if (heading.index > start && heading.level <= level) {
+        end = heading.index
         break
       }
     }

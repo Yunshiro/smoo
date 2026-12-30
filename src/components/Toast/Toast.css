@@ -31,14 +31,6 @@
   color: var(--accent);
 }
 
-.toast-success .toast-icon {
-  color: #16a34a;
-}
-
-[data-theme='dunhuang'] .toast-success .toast-icon {
-  color: #2d7a64;
-}
-
 .toast-error {
   border-color: color-mix(in srgb, var(--danger) 32%, var(--border-subtle));
   background: color-mix(in srgb, var(--danger-soft) 55%, var(--bg-elevated));

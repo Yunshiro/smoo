@@ -114,6 +114,59 @@ describe('agent session store', () => {
     ])
   })
 
+  it('skips malformed approval requests instead of exposing them to the renderer', async () => {
+    const root = await makeWorkspace()
+    const file = path.join(root, '.smoo', 'agent', 'session.jsonl')
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    await fs.writeFile(
+      file,
+      [
+        JSON.stringify({
+          v: 1,
+          type: 'approval',
+          id: 'bad',
+          ts: nowIso(),
+          request: {},
+        }),
+        JSON.stringify({
+          v: 1,
+          type: 'approval',
+          id: 'bad-shape',
+          ts: nowIso(),
+          request: {
+            id: 'bad-shape',
+            pagePath: '/w/a.md',
+            relativePath: 'a.md',
+            summary: 'x',
+            added: 1,
+            removed: 0,
+            lines: [{ kind: 'unknown', text: 'x' }],
+          },
+        }),
+        JSON.stringify({
+          v: 1,
+          type: 'approval',
+          id: 'good',
+          ts: nowIso(),
+          request: {
+            id: 'good',
+            pagePath: '/w/a.md',
+            relativePath: 'a.md',
+            summary: 'x',
+            added: 1,
+            removed: 0,
+            lines: [{ kind: 'add', text: 'x' }],
+          },
+        }),
+      ].join('\n'),
+      'utf-8',
+    )
+    const parsed = await readAgentSession(root)
+    expect(parsed.lines).toEqual([
+      expect.objectContaining({ id: 'good', role: 'approval', status: 'cancelled' }),
+    ])
+  })
+
   it('clears the persisted session', async () => {
     const root = await makeWorkspace()
     await appendAgentSessionEvent(root, {
@@ -128,5 +181,13 @@ describe('agent session store', () => {
     expect(parsed.lines).toEqual([])
     expect(parsed.messages).toEqual([])
     expect(parsed.lastContext).toBeNull()
+  })
+
+  it('rejects when the persisted session cannot be removed', async () => {
+    const root = await makeWorkspace()
+    const file = path.join(root, '.smoo', 'agent', 'session.jsonl')
+    await fs.mkdir(file, { recursive: true })
+    await fs.writeFile(path.join(file, 'blocker'), 'x', 'utf-8')
+    await expect(clearAgentSessionLog(root)).rejects.toThrow()
   })
 })

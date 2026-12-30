@@ -19,7 +19,11 @@ function plainInlineMarkdown(value: string) {
 }
 
 /** Extract ATX headings from raw Markdown, skipping frontmatter and fenced code blocks. */
-export function extractMarkdownOutline(markdown: string): MarkdownHeading[] {
+export function extractMarkdownOutline(
+  markdown: string,
+  options: { skipFrontmatter?: boolean } = {},
+): MarkdownHeading[] {
+  const skipFrontmatter = options.skipFrontmatter !== false
   const lines = markdown.split(/\r?\n/)
   const headings: MarkdownHeading[] = []
   let offset = 0
@@ -30,7 +34,7 @@ export function extractMarkdownOutline(markdown: string): MarkdownHeading[] {
     const lineOffset = offset
     offset += line.length + 1
 
-    if (index === 0 && line.trim() === '---') {
+    if (skipFrontmatter && index === 0 && line.trim() === '---') {
       let end = -1
       for (let probe = 1; probe < lines.length; probe += 1) {
         if (lines[probe].trim() === '---' || lines[probe].trim() === '...') {

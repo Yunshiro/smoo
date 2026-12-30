@@ -91,6 +91,7 @@ let live: LiveSession | null = null
 let pagePath: string | null = null
 let running = false
 let activeRunId: string | null = null
+let activeRunText = ''
 let abortedByUser = false
 let runEpoch = 0
 
@@ -146,9 +147,17 @@ export async function getAgentHistory(root: string | null): Promise<AgentHistory
   const fallbackUsed = parsed.messages.length > 0 ? estimateContextTokens(parsed.messages) : 0
   const used = parsed.lastContext?.usedTokens ?? fallbackUsed
   const source = parsed.lastContext?.source ?? 'estimate'
+  const liveRunId =
+    live && live.root === root && running && activeRunId ? activeRunId : null
+  const lines = liveRunId
+    ? parsed.lines.map((line) =>
+        line.role === 'agent' && line.id === liveRunId ? { ...line, interrupted: false } : line,
+      )
+    : parsed.lines
   return {
-    lines: parsed.lines,
+    lines,
     context: contextSnapshot(stored, used, source, parsed.compacted),
+    ...(liveRunId ? { activeRunId: liveRunId, activeText: activeRunText } : {}),
   }
 }
 
@@ -158,7 +167,7 @@ export async function getAgentContext(root: string | null): Promise<AgentContext
 
 export async function clearAgentConversation(root: string | null): Promise<AgentHistory> {
   resetAgentSession()
-  if (root) await clearAgentSessionLog(root).catch(() => {})
+  if (root) await clearAgentSessionLog(root)
   let stored: StoredAgent | null = null
   if (root) {
     try {
@@ -589,6 +598,7 @@ export function resetAgentSession() {
   pagePath = null
   running = false
   activeRunId = null
+  activeRunText = ''
   abortedByUser = false
 }
 
@@ -876,6 +886,7 @@ export async function runAgentPrompt(input: {
   const epoch = runEpoch
   running = true
   activeRunId = id
+  activeRunText = ''
   abortedByUser = false
   const emit = (event: AgentStreamEvent) => {
     if (runEpoch !== epoch || activeRunId !== id) return
@@ -1004,6 +1015,7 @@ export async function runAgentPrompt(input: {
       if (runEpoch !== epoch || activeRunId !== id) return
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
         uiText += event.assistantMessageEvent.delta
+        activeRunText += event.assistantMessageEvent.delta
         emit({ type: 'delta', id, text: event.assistantMessageEvent.delta })
       } else if (event.type === 'message_end') {
         const message = event.message
@@ -1039,7 +1051,7 @@ export async function runAgentPrompt(input: {
     await agent.prompt(effectivePrompt)
     if (runEpoch !== epoch || activeRunId !== id) return
     const stopped = abortedByUser
-    emit(stopped ? { type: 'done', id, stopped: true } : { type: 'done', id })
+    emit(stopped ? { type: 'done', id, stopped: true, text: uiText } : { type: 'done', id, text: uiText })
     await finishAssistant(stopped ? 'stopped' : 'done')
     const snapshot = await finalizeContext()
     if (
@@ -1072,6 +1084,7 @@ export async function runAgentPrompt(input: {
     if (activeRunId === id) {
       running = false
       activeRunId = null
+      activeRunText = ''
       abortedByUser = false
     }
   }

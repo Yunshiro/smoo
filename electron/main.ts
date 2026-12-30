@@ -1009,18 +1009,23 @@ if (!gotSingleInstanceLock) {
     markStartupReady()
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+      if (BrowserWindow.getAllWindows().length === 0) {
+        startWatching()
+        createWindow()
+      }
     })
   })
 }
 }
 
 app.on('window-all-closed', () => {
+  if (process.platform === 'darwin') return
   stopWatching()
-  if (process.platform !== 'darwin') app.quit()
+  app.quit()
 })
 
 app.on('will-quit', () => {
+  stopWatching()
   void stopBuiltInMcp()
 })
 
@@ -1255,11 +1260,12 @@ ipcMain.handle('documents:list-pages', async () => {
 ipcMain.handle('workspace:get-state', () => toState(store))
 
 ipcMain.handle('workspace:switch', async (_e, folderPath: string) => {
-  resetAgentSessionSafe()
   const resolved = path.resolve(folderPath)
   if (!store.paths.some((item) => path.resolve(item) === resolved)) return toState(store)
-  store.activePath = store.paths.find((item) => path.resolve(item) === resolved) ?? resolved
-  if (existsSync(store.activePath)) await ensureWorkspaceMeta(store.activePath)
+  const nextActive = store.paths.find((item) => path.resolve(item) === resolved) ?? resolved
+  if (existsSync(nextActive)) await ensureWorkspaceMeta(nextActive)
+  resetAgentSessionSafe()
+  store.activePath = nextActive
   await persist()
   return toState(store)
 })
@@ -1271,9 +1277,10 @@ ipcMain.handle('workspace:open', async () => {
   })
   const picked = result.filePaths[0]
   if (result.canceled || !picked) return toState(store)
+  const resolved = path.resolve(picked)
+  await ensureWorkspaceMeta(resolved)
   resetAgentSessionSafe()
-  remember(picked)
-  await ensureWorkspaceMeta(path.resolve(picked))
+  remember(resolved)
   await persist()
   return toState(store)
 })
@@ -1281,9 +1288,9 @@ ipcMain.handle('workspace:open', async () => {
 ipcMain.handle('workspace:open-path', async (_e, folderPath: string) => {
   const resolved = resolveWorkspaceDirectory(String(folderPath ?? ''), process.cwd())
   if (!resolved) throw new Error(`找不到文件夹：${folderPath}`)
+  await ensureWorkspaceMeta(resolved)
   resetAgentSessionSafe()
   remember(resolved)
-  await ensureWorkspaceMeta(resolved)
   await persist()
   return toState(store)
 })
@@ -1685,7 +1692,7 @@ ipcMain.handle('clipboard:write-text', (_e, text: string) => {
 ipcMain.handle('agent:status', async () => {
   const root = activeRoot()
   if (!root) return { configured: false, baseUrl: null, model: null, contextWindow: null }
-  const stored = await readStoredAgent(root)
+  const stored = await readStoredAgent(root).catch(() => null)
   if (!stored) return { configured: false, baseUrl: null, model: null, contextWindow: null }
   return {
     configured: true,
@@ -1724,7 +1731,7 @@ ipcMain.handle(
 ipcMain.handle('agent:history', async () => {
   const root = activeRoot() ?? null
   const history = await getAgentHistory(root)
-  if (root && history.lines.length > 0 && history.context.percent >= 75) {
+  if (root && !history.activeRunId && history.lines.length > 0 && history.context.percent >= 75) {
     void maybeStartCompactionForRoot({
       root,
       notify: (updated) => {

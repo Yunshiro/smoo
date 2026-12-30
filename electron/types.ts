@@ -75,12 +75,14 @@ export type AgentContextSnapshot = {
 export type AgentHistory = {
   lines: AgentChatLine[]
   context: AgentContextSnapshot
+  activeRunId?: string | null
+  activeText?: string
 }
 
 export type AgentStreamEvent =
   | { type: 'start'; id: string }
   | { type: 'delta'; id: string; text: string }
-  | { type: 'done'; id: string; stopped?: boolean }
+  | { type: 'done'; id: string; stopped?: boolean; text?: string }
   | { type: 'error'; id: string; message: string }
 
 export type AgentSideHistoryTurn = {

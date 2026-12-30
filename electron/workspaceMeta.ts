@@ -112,11 +112,15 @@ function storedFrom(value: unknown): StoredAgent | null {
       // Ignore an invalid persisted override and fall back to auto-detection.
     }
   }
-  return {
-    apiKey: agent.apiKey.trim(),
-    baseUrl: normalizeBaseUrl(agent.baseUrl),
-    model: agent.model.trim(),
-    ...(contextWindow !== undefined ? { contextWindow } : {}),
+  try {
+    return {
+      apiKey: agent.apiKey.trim(),
+      baseUrl: normalizeBaseUrl(agent.baseUrl),
+      model: agent.model.trim(),
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
+    }
+  } catch {
+    return null
   }
 }
 
@@ -127,7 +131,7 @@ export async function readStoredAgent(root: string) {
 
 export async function writeStoredAgent(root: string, input: AgentConfigInput) {
   await ensureWorkspaceMeta(root)
-  const existing = await readStoredAgent(root)
+  const existing = await readStoredAgent(root).catch(() => null)
   const apiKey = input.apiKey.trim() || existing?.apiKey || ''
   if (!apiKey) throw new Error('请填写 API Key')
   const model = input.model.trim()
@@ -145,7 +149,7 @@ export async function writeStoredAgent(root: string, input: AgentConfigInput) {
     model,
     ...(contextWindow !== undefined ? { contextWindow } : {}),
   }
-  const config = await readConfig(root)
+  const config = await readConfig(root).catch(() => ({ version: 1 }) as Record<string, unknown>)
   config.version = 1
   config.agent = stored
   await fs.writeFile(configFile(root), `${JSON.stringify(config, null, 2)}\n`, 'utf-8')

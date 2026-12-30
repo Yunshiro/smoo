@@ -105,6 +105,27 @@ function isApprovalStatus(value: unknown): value is AgentWriteApprovalStatus {
   return value === 'allowed' || value === 'denied' || value === 'cancelled'
 }
 
+function isApprovalRequest(value: unknown): value is AgentWriteApprovalRequest {
+  if (!isRecord(value)) return false
+  if (
+    typeof value.id !== 'string' ||
+    typeof value.pagePath !== 'string' ||
+    typeof value.relativePath !== 'string' ||
+    typeof value.summary !== 'string' ||
+    typeof value.added !== 'number' ||
+    typeof value.removed !== 'number' ||
+    !Array.isArray(value.lines)
+  ) {
+    return false
+  }
+  return value.lines.every(
+    (line) =>
+      isRecord(line) &&
+      (line.kind === 'add' || line.kind === 'remove' || line.kind === 'note') &&
+      typeof line.text === 'string',
+  )
+}
+
 function parseLine(raw: string): AgentSessionEvent | null {
   const text = raw.trim()
   if (!text) return null
@@ -177,11 +198,11 @@ export async function readAgentSession(root: string): Promise<ParsedAgentSession
       continue
     }
     if (event.type === 'approval') {
-      if (typeof event.id !== 'string' || !isRecord(event.request)) continue
+      if (typeof event.id !== 'string' || !isApprovalRequest(event.request)) continue
       addLine({
         id: event.id,
         role: 'approval',
-        request: event.request as unknown as AgentWriteApprovalRequest,
+        request: event.request,
         status: 'pending',
       })
       continue

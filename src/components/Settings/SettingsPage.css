@@ -344,11 +344,7 @@
   height: 24px;
   border-radius: 50%;
   background: var(--accent);
-  color: #fff;
-}
-
-[data-theme='dunhuang'] .theme-mark {
-  color: #f9f2e4;
+  color: var(--btn-ink);
 }
 
 .writing-summary-grid {
