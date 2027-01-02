@@ -7,6 +7,12 @@ import path from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import { pipeline } from 'node:stream/promises'
+import {
+  CHECKSUM_MANIFEST_NAME,
+  checksumUrlFor,
+  resolveChecksumExpectation,
+  verifyFileSha256,
+} from './appUpdateChecksum'
 import type { UpdateAsset, UpdateRelease, UpdateState } from './types'
 
 const repository = process.env.SMOO_UPDATE_REPO || 'Yunshiro/smoo'
@@ -570,6 +576,31 @@ function scheduleQuitForInstall() {
   setTimeout(() => app.quit(), 600)
 }
 
+/**
+ * Fetches the release's SHA256SUMS.txt next to the selected installer asset.
+ *
+ * Legacy behavior: releases published before checksum manifests existed
+ * return HTTP 404 here. We log a warning and skip verification for those so
+ * users can still install older versions manually. Any other failure fails
+ * closed; a missing manifest entry or hash mismatch is always an error.
+ */
+async function fetchChecksumManifest(assetUrl: string, signal: AbortSignal): Promise<string | null> {
+  const url = checksumUrlFor(assetUrl)
+  if (!url) throw new Error('无法确定完整性校验文件的地址')
+  const response = await net.fetch(url, {
+    headers: { 'User-Agent': `Smoo/${app.getVersion()}` },
+    signal,
+  })
+  if (response.status === 404) {
+    console.warn(`[update] 未找到 ${CHECKSUM_MANIFEST_NAME}（${url}），跳过旧版安装包的完整性校验`)
+    return null
+  }
+  if (!response.ok) {
+    throw new Error(`获取完整性校验文件失败（HTTP ${response.status}）`)
+  }
+  return await response.text()
+}
+
 export async function downloadUpdate(): Promise<UpdateState> {
   if (state.phase === 'downloading' || state.phase === 'installing' || activeDownload) {
     return getUpdateState()
@@ -602,6 +633,13 @@ export async function downloadUpdate(): Promise<UpdateState> {
     progress: { downloaded: 0, total: asset.size, percent: asset.size ? 0 : null },
   })
   try {
+    const manifestText = await fetchChecksumManifest(asset.url, controller.signal)
+    const expectation = resolveChecksumExpectation(manifestText, asset.name)
+    if (expectation.status === 'missing-entry') {
+      throw new Error(
+        `完整性校验文件 ${CHECKSUM_MANIFEST_NAME} 中缺少 ${asset.name} 的 SHA-256 校验值`,
+      )
+    }
     const downloadsDir = process.env.SMOO_UPDATE_DOWNLOAD_DIR || app.getPath('downloads')
     await fs.mkdir(downloadsDir, { recursive: true })
     const safeName =
@@ -647,6 +685,14 @@ export async function downloadUpdate(): Promise<UpdateState> {
       counter,
       createWriteStream(tempPath),
     )
+    if (expectation.status === 'verify') {
+      const verification = await verifyFileSha256(tempPath, expectation.expected)
+      if (!verification.ok) {
+        throw new Error(
+          `安装包完整性校验失败（期望 SHA-256 ${verification.expected}，实际 ${verification.actual}）`,
+        )
+      }
+    }
     await fs.rm(finalPath, { force: true }).catch(() => {})
     await fs.rename(tempPath, finalPath)
     tempPath = null

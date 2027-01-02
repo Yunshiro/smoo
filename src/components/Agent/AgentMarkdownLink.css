@@ -1,0 +1,25 @@
+.agent-markdown .agent-citation {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 2px;
+  padding: 1px 6px 1px 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  line-height: 1.5;
+  vertical-align: baseline;
+}
+
+[data-appearance='dark'] .agent-markdown .agent-citation {
+  background: var(--bg-well);
+}
+
+.agent-markdown .agent-citation:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}

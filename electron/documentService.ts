@@ -54,13 +54,15 @@ export class DocumentConflictError extends Error {
 }
 
 type DocumentHooks = {
-  markSelfWrite: (filePath: string) => void
+  writeManagedFile: (filePath: string, content: string) => Promise<void> | void
   notifyTree: () => Promise<void> | void
   notifyDocumentChanged: (filePath: string, source: DocumentSource) => void
 }
 
 let hooks: DocumentHooks = {
-  markSelfWrite: () => {},
+  writeManagedFile: async (filePath, content) => {
+    await fs.writeFile(filePath, content, 'utf-8')
+  },
   notifyTree: () => {},
   notifyDocumentChanged: () => {},
 }
@@ -261,8 +263,7 @@ export async function createPage(
         : `${input.content}\n`
       : composePage(title, '')
   await fs.mkdir(path.dirname(target), { recursive: true })
-  await fs.writeFile(target, content, 'utf-8')
-  hooks.markSelfWrite(target)
+  await hooks.writeManagedFile(target, content)
   await hooks.notifyTree()
   if (source !== 'editor') hooks.notifyDocumentChanged(target, source)
   return buildDocument(root, target)
@@ -297,8 +298,7 @@ export async function writePage(
       )
     }
   }
-  await fs.writeFile(target, content, 'utf-8')
-  hooks.markSelfWrite(target)
+  await hooks.writeManagedFile(target, content)
   await hooks.notifyTree()
   if (source !== 'editor') hooks.notifyDocumentChanged(target, source)
   return buildDocument(root, target)

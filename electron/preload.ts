@@ -1,4 +1,10 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge } from 'electron'
+import {
+  invokeIpc,
+  onIpc,
+  sendIpc,
+  sendSyncIpc,
+} from './ipcContract'
 import type {
   AgentContextSnapshot,
   AgentHistory,
@@ -148,181 +154,111 @@ export type SmooApi = {
 
 const api: SmooApi = {
   platform: process.platform,
-  getWorkspaceState: () => ipcRenderer.invoke('workspace:get-state'),
-  switchWorkspace: (folderPath) => ipcRenderer.invoke('workspace:switch', folderPath),
-  openWorkspace: () => ipcRenderer.invoke('workspace:open'),
-  openWorkspacePath: (folderPath) => ipcRenderer.invoke('workspace:open-path', folderPath),
-  createWorkspace: (name) => ipcRenderer.invoke('workspace:create', name),
-  renameWorkspace: (folderPath, name) => ipcRenderer.invoke('workspace:rename', folderPath, name),
-  forgetWorkspace: (folderPath) => ipcRenderer.invoke('workspace:forget', folderPath),
-  getTree: () => ipcRenderer.invoke('workspace:get-tree'),
-  readFile: (p) => ipcRenderer.invoke('file:read', p),
-  writingStats: () => ipcRenderer.invoke('stats:get'),
-  onWritingStatsChanged: (cb) => {
-    const handler = () => cb()
-    ipcRenderer.on('stats:changed', handler)
-    return () => ipcRenderer.removeListener('stats:changed', handler)
-  },
-  writeFile: (p, c) => ipcRenderer.invoke('file:write', p, c),
-  writeFileNow: (p, c) => ipcRenderer.sendSync('file:write-sync', p, c) === true,
-  createFile: (parent, name) => ipcRenderer.invoke('file:create', parent, name),
-  createFolder: (parent, name) => ipcRenderer.invoke('file:mkdir', parent, name),
-  deletePath: (target) => ipcRenderer.invoke('file:delete', target),
-  renameFile: (oldPath, name) => ipcRenderer.invoke('file:rename', oldPath, name),
-  movePath: (sourcePath, destinationDir) => ipcRenderer.invoke('file:move', sourcePath, destinationDir),
-  revealInFolder: (p) => ipcRenderer.invoke('file:reveal', p),
-  setActiveDocument: (filePath) => ipcRenderer.send('documents:set-active', filePath),
-  setEditorSelection: (text) => ipcRenderer.send('documents:set-selection', text),
-  searchContent: (query) => ipcRenderer.invoke('search:content', query),
-  listPages: () => ipcRenderer.invoke('documents:list-pages'),
-  onTreeChanged: (cb) => {
-    const handler = () => cb()
-    ipcRenderer.on('workspace:tree-changed', handler)
-    return () => ipcRenderer.removeListener('workspace:tree-changed', handler)
-  },
-  onFileChanged: (cb) => {
-    const handler = (_event: unknown, paths: string[]) => cb(paths)
-    ipcRenderer.on('workspace:file-changed', handler)
-    return () => ipcRenderer.removeListener('workspace:file-changed', handler)
-  },
-  onWorkspaceChanged: (cb) => {
-    const handler = () => cb()
-    ipcRenderer.on('workspace:changed', handler)
-    return () => ipcRenderer.removeListener('workspace:changed', handler)
-  },
-  setChromeTheme: (theme) => ipcRenderer.invoke('chrome:set-theme', theme),
-  saveImage: (pagePath, bytes, mime) => ipcRenderer.invoke('image:save', pagePath, bytes, mime),
-  resolveImage: (pagePath, src) => ipcRenderer.invoke('image:resolve', pagePath, src),
-  readImage: (pagePath, src) => ipcRenderer.invoke('image:read', pagePath, src),
-  scanImages: () => ipcRenderer.invoke('images:scan'),
-  trashUnusedImages: (paths) => ipcRenderer.invoke('images:trash-unused', paths),
-  copyText: (text) => ipcRenderer.invoke('clipboard:write-text', text),
-  showEditorContextMenu: (state) => ipcRenderer.invoke('editor:show-context-menu', state),
-  onEditorFormatAction: (cb) => {
-    const handler = (_event: unknown, action: EditorFormatAction) => cb(action)
-    ipcRenderer.on('editor:format-action', handler)
-    return () => ipcRenderer.removeListener('editor:format-action', handler)
-  },
-  agentStatus: () => ipcRenderer.invoke('agent:status'),
-  agentHistory: () => ipcRenderer.invoke('agent:history'),
-  clearAgentConversation: () => ipcRenderer.invoke('agent:clear-conversation'),
-  saveAgentKey: (input) => ipcRenderer.invoke('agent:save-key', input),
-  promptAgent: (filePath, text) => ipcRenderer.invoke('agent:prompt', filePath, text),
-  abortAgent: () => ipcRenderer.invoke('agent:abort'),
-  askAgentSide: (input) => ipcRenderer.invoke('agent:side-ask', input),
-  abortAgentSide: (requestId) => ipcRenderer.invoke('agent:side-abort', requestId),
-  onAgentSideStream: (cb) => {
-    const handler = (_event: unknown, payload: AgentSideStreamEvent) => cb(payload)
-    ipcRenderer.on('agent:side-stream', handler)
-    return () => ipcRenderer.removeListener('agent:side-stream', handler)
-  },
-  askAgentQuiz: (input) => ipcRenderer.invoke('agent:quiz-ask', input),
-  abortAgentQuiz: (requestId) => ipcRenderer.invoke('agent:quiz-abort', requestId),
-  onAgentQuizStream: (cb) => {
-    const handler = (_event: unknown, payload: AgentQuizStreamEvent) => cb(payload)
-    ipcRenderer.on('agent:quiz-stream', handler)
-    return () => ipcRenderer.removeListener('agent:quiz-stream', handler)
-  },
-  agentWriteMode: () => ipcRenderer.invoke('agent:get-write-mode'),
-  setAgentWriteMode: (mode) => ipcRenderer.invoke('agent:set-write-mode', mode),
-  pendingAgentWritePermission: () => ipcRenderer.invoke('agent:pending-write-permission'),
+  getWorkspaceState: () => invokeIpc('workspace:get-state'),
+  switchWorkspace: (folderPath) => invokeIpc('workspace:switch', folderPath),
+  openWorkspace: () => invokeIpc('workspace:open'),
+  openWorkspacePath: (folderPath) => invokeIpc('workspace:open-path', folderPath),
+  createWorkspace: (name) => invokeIpc('workspace:create', name),
+  renameWorkspace: (folderPath, name) => invokeIpc('workspace:rename', folderPath, name),
+  forgetWorkspace: (folderPath) => invokeIpc('workspace:forget', folderPath),
+  getTree: () => invokeIpc('workspace:get-tree'),
+  readFile: (p) => invokeIpc('file:read', p),
+  writingStats: () => invokeIpc('stats:get'),
+  onWritingStatsChanged: (cb) => onIpc('stats:changed', () => cb()),
+  writeFile: (p, c) => invokeIpc('file:write', p, c),
+  writeFileNow: (p, c) => sendSyncIpc('file:write-sync', p, c) === true,
+  createFile: (parent, name) => invokeIpc('file:create', parent, name),
+  createFolder: (parent, name) => invokeIpc('file:mkdir', parent, name),
+  deletePath: (target) => invokeIpc('file:delete', target),
+  renameFile: (oldPath, name) => invokeIpc('file:rename', oldPath, name),
+  movePath: (sourcePath, destinationDir) => invokeIpc('file:move', sourcePath, destinationDir),
+  revealInFolder: (p) => invokeIpc('file:reveal', p),
+  setActiveDocument: (filePath) => sendIpc('documents:set-active', filePath),
+  setEditorSelection: (text) => sendIpc('documents:set-selection', text),
+  searchContent: (query) => invokeIpc('search:content', query),
+  listPages: () => invokeIpc('documents:list-pages'),
+  onTreeChanged: (cb) => onIpc('workspace:tree-changed', () => cb()),
+  onFileChanged: (cb) => onIpc('workspace:file-changed', (paths) => cb(paths)),
+  onWorkspaceChanged: (cb) => onIpc('workspace:changed', () => cb()),
+  setChromeTheme: (theme) => invokeIpc('chrome:set-theme', theme),
+  saveImage: (pagePath, bytes, mime) => invokeIpc('image:save', pagePath, bytes, mime),
+  resolveImage: (pagePath, src) => invokeIpc('image:resolve', pagePath, src),
+  readImage: (pagePath, src) => invokeIpc('image:read', pagePath, src),
+  scanImages: () => invokeIpc('images:scan'),
+  trashUnusedImages: (paths) => invokeIpc('images:trash-unused', paths),
+  copyText: (text) => invokeIpc('clipboard:write-text', text),
+  showEditorContextMenu: (state) => invokeIpc('editor:show-context-menu', state),
+  onEditorFormatAction: (cb) =>
+    onIpc('editor:format-action', (action) => cb(action)),
+  agentStatus: () => invokeIpc('agent:status'),
+  agentHistory: () => invokeIpc('agent:history'),
+  clearAgentConversation: () => invokeIpc('agent:clear-conversation'),
+  saveAgentKey: (input) => invokeIpc('agent:save-key', input),
+  promptAgent: (filePath, text) => invokeIpc('agent:prompt', filePath, text),
+  abortAgent: () => invokeIpc('agent:abort'),
+  askAgentSide: (input) => invokeIpc('agent:side-ask', input),
+  abortAgentSide: (requestId) => invokeIpc('agent:side-abort', requestId),
+  onAgentSideStream: (cb) => onIpc('agent:side-stream', (event) => cb(event)),
+  askAgentQuiz: (input) => invokeIpc('agent:quiz-ask', input),
+  abortAgentQuiz: (requestId) => invokeIpc('agent:quiz-abort', requestId),
+  onAgentQuizStream: (cb) => onIpc('agent:quiz-stream', (event) => cb(event)),
+  agentWriteMode: () => invokeIpc('agent:get-write-mode'),
+  setAgentWriteMode: (mode) => invokeIpc('agent:set-write-mode', mode),
+  pendingAgentWritePermission: () => invokeIpc('agent:pending-write-permission'),
   respondAgentWritePermission: (id, allowed, remember) =>
-    ipcRenderer.invoke('agent:respond-write-permission', id, allowed, remember),
-  cancelPendingAgentWritePermissions: () => ipcRenderer.invoke('agent:cancel-write-permissions'),
-  onAgentStream: (cb) => {
-    const handler = (_event: unknown, payload: AgentStreamEvent) => cb(payload)
-    ipcRenderer.on('agent:stream', handler)
-    return () => ipcRenderer.removeListener('agent:stream', handler)
-  },
-  onAgentPage: (cb) => {
-    const handler = (_event: unknown, filePath: string) => cb(filePath)
-    ipcRenderer.on('agent:page', handler)
-    return () => ipcRenderer.removeListener('agent:page', handler)
-  },
-  onAgentTool: (cb) => {
-    const handler = (_event: unknown, activity: AgentToolActivity) => cb(activity)
-    ipcRenderer.on('agent:tool', handler)
-    return () => ipcRenderer.removeListener('agent:tool', handler)
-  },
-  onAgentContext: (cb) => {
-    const handler = (_event: unknown, snapshot: AgentContextSnapshot) => cb(snapshot)
-    ipcRenderer.on('agent:context', handler)
-    return () => ipcRenderer.removeListener('agent:context', handler)
-  },
-  onAgentWriteModeChanged: (cb) => {
-    const handler = (_event: unknown, mode: AgentWriteMode) => cb(mode)
-    ipcRenderer.on('agent:write-mode-changed', handler)
-    return () => ipcRenderer.removeListener('agent:write-mode-changed', handler)
-  },
-  onAgentWritePermission: (cb) => {
-    const handler = (_event: unknown, request: AgentWriteApprovalRequest) => cb(request)
-    ipcRenderer.on('agent:write-permission', handler)
-    return () => ipcRenderer.removeListener('agent:write-permission', handler)
-  },
-  onAgentWritePermissionResolved: (cb) => {
-    const handler = (_event: unknown, resolution: AgentWriteApprovalResolution) => cb(resolution)
-    ipcRenderer.on('agent:write-permission-resolved', handler)
-    return () => ipcRenderer.removeListener('agent:write-permission-resolved', handler)
-  },
-  mcpStatus: () => ipcRenderer.invoke('mcp:status'),
-  mcpReload: () => ipcRenderer.invoke('mcp:reload'),
-  mcpTrustWorkspace: () => ipcRenderer.invoke('mcp:trust-workspace'),
-  mcpSaveServer: (input) => ipcRenderer.invoke('mcp:save-server', input),
-  mcpRemoveServer: (serverId) => ipcRenderer.invoke('mcp:remove-server', serverId),
+    invokeIpc('agent:respond-write-permission', id, allowed, remember),
+  cancelPendingAgentWritePermissions: () => invokeIpc('agent:cancel-write-permissions'),
+  onAgentStream: (cb) => onIpc('agent:stream', (event) => cb(event)),
+  onAgentPage: (cb) => onIpc('agent:page', (filePath) => cb(filePath)),
+  onAgentTool: (cb) => onIpc('agent:tool', (activity) => cb(activity)),
+  onAgentContext: (cb) => onIpc('agent:context', (snapshot) => cb(snapshot)),
+  onAgentWriteModeChanged: (cb) =>
+    onIpc('agent:write-mode-changed', (mode) => cb(mode)),
+  onAgentWritePermission: (cb) =>
+    onIpc('agent:write-permission', (request) => cb(request)),
+  onAgentWritePermissionResolved: (cb) =>
+    onIpc('agent:write-permission-resolved', (resolution) => cb(resolution)),
+  mcpStatus: () => invokeIpc('mcp:status'),
+  mcpReload: () => invokeIpc('mcp:reload'),
+  mcpTrustWorkspace: () => invokeIpc('mcp:trust-workspace'),
+  mcpSaveServer: (input) => invokeIpc('mcp:save-server', input),
+  mcpRemoveServer: (serverId) => invokeIpc('mcp:remove-server', serverId),
   mcpSetServerEnabled: (serverId, enabled) =>
-    ipcRenderer.invoke('mcp:set-enabled', serverId, enabled),
+    invokeIpc('mcp:set-enabled', serverId, enabled),
   mcpSetToolPermission: (serverId, toolName, permission) =>
-    ipcRenderer.invoke('mcp:set-permission', serverId, toolName, permission),
-  onMcpChanged: (cb) => {
-    const handler = () => cb()
-    ipcRenderer.on('mcp:changed', handler)
-    return () => ipcRenderer.removeListener('mcp:changed', handler)
-  },
-  openConfigFile: (name) => ipcRenderer.invoke('config:open-file', name),
-  openConfigFolder: () => ipcRenderer.invoke('config:open-folder'),
-  builtInMcpStatus: () => ipcRenderer.invoke('mcp-server:status'),
-  setBuiltInMcpEnabled: (enabled) => ipcRenderer.invoke('mcp-server:set-enabled', enabled),
-  regenerateBuiltInMcpToken: () => ipcRenderer.invoke('mcp-server:regenerate-token'),
-  gitStatus: () => ipcRenderer.invoke('git:status'),
-  gitInit: () => ipcRenderer.invoke('git:init'),
-  gitCommit: (message) => ipcRenderer.invoke('git:commit', message),
-  gitSetAutoCommit: (enabled) => ipcRenderer.invoke('git:set-auto-commit', enabled),
-  gitSetRemote: (input) => ipcRenderer.invoke('git:set-remote', input),
-  gitSync: (message) => ipcRenderer.invoke('git:sync', message),
-  gitPull: () => ipcRenderer.invoke('git:pull'),
-  gitPush: () => ipcRenderer.invoke('git:push'),
-  listCommands: () => ipcRenderer.invoke('commands:list'),
-  createTemplatePage: (name, content) => ipcRenderer.invoke('commands:create-template', name, content),
-  onOpenWorkspace: (cb) => {
-    const handler = (_event: unknown, payload: string | { folderPath: string; pagePath?: string }) => {
+    invokeIpc('mcp:set-permission', serverId, toolName, permission),
+  onMcpChanged: (cb) => onIpc('mcp:changed', () => cb()),
+  openConfigFile: (name) => invokeIpc('config:open-file', name),
+  openConfigFolder: () => invokeIpc('config:open-folder'),
+  builtInMcpStatus: () => invokeIpc('mcp-server:status'),
+  setBuiltInMcpEnabled: (enabled) => invokeIpc('mcp-server:set-enabled', enabled),
+  regenerateBuiltInMcpToken: () => invokeIpc('mcp-server:regenerate-token'),
+  gitStatus: () => invokeIpc('git:status'),
+  gitInit: () => invokeIpc('git:init'),
+  gitCommit: (message) => invokeIpc('git:commit', message),
+  gitSetAutoCommit: (enabled) => invokeIpc('git:set-auto-commit', enabled),
+  gitSetRemote: (input) => invokeIpc('git:set-remote', input),
+  gitSync: (message) => invokeIpc('git:sync', message),
+  gitPull: () => invokeIpc('git:pull'),
+  gitPush: () => invokeIpc('git:push'),
+  listCommands: () => invokeIpc('commands:list'),
+  createTemplatePage: (name, content) => invokeIpc('commands:create-template', name, content),
+  onOpenWorkspace: (cb) =>
+    onIpc('cli:open-workspace', (payload) => {
       if (typeof payload === 'string') cb(payload)
       else cb(payload.folderPath, payload.pagePath)
-    }
-    ipcRenderer.on('cli:open-workspace', handler)
-    return () => ipcRenderer.removeListener('cli:open-workspace', handler)
-  },
-  onOpenPage: (cb) => {
-    const handler = (
-      _event: unknown,
-      payload: { workspaceRoot: string; pagePath: string },
-    ) => cb(payload)
-    ipcRenderer.on('documents:open-page', handler)
-    return () => ipcRenderer.removeListener('documents:open-page', handler)
-  },
-  cliStatus: () => ipcRenderer.invoke('cli:status'),
-  installCli: () => ipcRenderer.invoke('cli:install'),
-  uninstallCli: () => ipcRenderer.invoke('cli:uninstall'),
-  updateState: () => ipcRenderer.invoke('app:update-state'),
-  checkForUpdates: () => ipcRenderer.invoke('app:update-check'),
-  downloadUpdate: () => ipcRenderer.invoke('app:update-download'),
-  cancelUpdateDownload: () => ipcRenderer.invoke('app:update-cancel'),
-  openDownloadedUpdate: () => ipcRenderer.invoke('app:update-open-file'),
-  openUpdatePage: () => ipcRenderer.invoke('app:update-open-page'),
-  onUpdateState: (cb) => {
-    const handler = (_event: unknown, state: UpdateState) => cb(state)
-    ipcRenderer.on('update:state', handler)
-    return () => ipcRenderer.removeListener('update:state', handler)
-  },
+    }),
+  onOpenPage: (cb) => onIpc('documents:open-page', (payload) => cb(payload)),
+  cliStatus: () => invokeIpc('cli:status'),
+  installCli: () => invokeIpc('cli:install'),
+  uninstallCli: () => invokeIpc('cli:uninstall'),
+  updateState: () => invokeIpc('app:update-state'),
+  checkForUpdates: () => invokeIpc('app:update-check'),
+  downloadUpdate: () => invokeIpc('app:update-download'),
+  cancelUpdateDownload: () => invokeIpc('app:update-cancel'),
+  openDownloadedUpdate: () => invokeIpc('app:update-open-file'),
+  openUpdatePage: () => invokeIpc('app:update-open-page'),
+  onUpdateState: (cb) => onIpc('update:state', (state) => cb(state)),
 }
 
 contextBridge.exposeInMainWorld('smoo', api)

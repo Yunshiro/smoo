@@ -87,6 +87,19 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: Generate SHA256SUMS.txt
+        working-directory: artifacts
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(*.dmg *.exe *.AppImage *.msi *.deb *.rpm)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo 'No installer artifacts found to checksum' >&2
+            exit 1
+          fi
+          shasum -a 256 "${files[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*

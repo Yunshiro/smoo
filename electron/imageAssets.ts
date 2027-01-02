@@ -226,11 +226,13 @@ function markdownImageDestination(relativePath: string, preferAngle: boolean) {
   return `<${encoded}>`
 }
 
+export type ImagePathWriter = (target: string, content: string) => Promise<void> | void
+
 async function rebaseMarkdownFile(
   root: string,
   oldPagePath: string,
   newPagePath: string,
-  markSelfWrite?: (target: string) => void,
+  writeFile?: ImagePathWriter,
 ) {
   const content = await fs.readFile(newPagePath, 'utf8').catch(() => null)
   if (content == null) return false
@@ -254,8 +256,8 @@ async function rebaseMarkdownFile(
     return `${prefix}${rendered}`
   })
   if (!changed) return false
-  await fs.writeFile(newPagePath, next, 'utf8')
-  markSelfWrite?.(newPagePath)
+  if (writeFile) await writeFile(newPagePath, next)
+  else await fs.writeFile(newPagePath, next, 'utf8')
   return true
 }
 
@@ -264,7 +266,7 @@ export async function rebaseImagePathsAfterMove(
   root: string,
   oldSourcePath: string,
   newTargetPath: string,
-  markSelfWrite?: (target: string) => void,
+  writeFile?: ImagePathWriter,
 ) {
   const stat = await fs.stat(newTargetPath).catch(() => null)
   if (!stat) return
@@ -289,6 +291,6 @@ export async function rebaseImagePathsAfterMove(
     pairs.push({ oldPath: oldSourcePath, newPath: newTargetPath })
   }
   for (const pair of pairs) {
-    await rebaseMarkdownFile(root, pair.oldPath, pair.newPath, markSelfWrite)
+    await rebaseMarkdownFile(root, pair.oldPath, pair.newPath, writeFile)
   }
 }

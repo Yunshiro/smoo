@@ -1,3 +1,7 @@
+// This module is statically bundled into dist-electron/main.js by Vite/Rolldown
+// (main-process externals are only `electron` and `@earendil-works/*`), so
+// `isomorphic-git` is intentionally kept in devDependencies to avoid
+// electron-builder duplicating it into app.asar/node_modules.
 import fs from 'node:fs'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
